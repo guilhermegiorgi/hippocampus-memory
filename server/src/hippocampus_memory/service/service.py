@@ -33,6 +33,12 @@ Tasks (:mod:`~hippocampus_memory.service.tasks`)
 - :meth:`BrainService.update_task` — change the status, the assignee or the due date of a task.
 - :meth:`BrainService.handoff_task` — hand a task over to another agent.
 
+The inbox (:mod:`~hippocampus_memory.service.inbox`)
+
+- :meth:`BrainService.send_message` — send a direct message to another agent.
+- :meth:`BrainService.list_inbox` — read the messages sent to the caller.
+- :meth:`BrainService.mark_messages_read` — mark messages of the caller as read.
+
 Recorded procedures (:mod:`~hippocampus_memory.service.recorder`)
 
 - :meth:`BrainService.record_procedure` — turn a flow done through a screen into a procedure.
@@ -49,10 +55,11 @@ from __future__ import annotations
 
 from .agents import AgentOperations
 from .graph import GraphOperations
+from .inbox import InboxOperations
 from .recorder import RecorderOperations
 
 __all__ = ["BrainService"]
 
 
-class BrainService(AgentOperations, GraphOperations, RecorderOperations):
+class BrainService(AgentOperations, GraphOperations, InboxOperations, RecorderOperations):
     """Every operation of a base, independent of transport."""

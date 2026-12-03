@@ -30,6 +30,7 @@ from ..rules.validation import Issue
 from ..storage.agents import AgentRegistry
 from ..storage.base import BrainBase
 from ..storage.git import GitBackend
+from ..storage.inbox import InboxStore
 from ..storage.search import NoteMeta, SearchIndex
 
 #: Values of ``target`` that mean the daily timeline rather than a note.
@@ -75,6 +76,7 @@ class ServiceCore:
         git: GitBackend,
         *,
         registry: AgentRegistry,
+        inbox: InboxStore | None = None,
         declared_agents: Sequence[Agent] = (),
         clock: Clock | None = None,
         limits: Limits | None = None,
@@ -84,6 +86,8 @@ class ServiceCore:
         self.git = git
         #: The agents created through the service, with a digest of each token.
         self.agents = registry
+        #: The direct messages between agents. They are not part of the base.
+        self.inbox = inbox if inbox is not None else InboxStore()
         #: The agents declared in the configuration. They cannot be changed
         #: while the service runs.
         self.declared_agents = list(declared_agents)

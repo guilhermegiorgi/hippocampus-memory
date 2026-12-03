@@ -18,6 +18,11 @@ Every setting is an environment variable whose name starts with
     File holding the agents created through the service, with a digest of each
     token. Default: ``agents.json`` in the data folder. Unlike the rest of that
     folder, it is not rebuilt, so it belongs in the backup.
+``HIPPOCAMPUS_INBOX_STORE``
+    File holding the direct messages between agents. Default: ``inbox.json`` in
+    the data folder. The messages are not notes: they stay out of the base, of
+    the graph and of the git backup, so keep the folder on a volume if they must
+    survive a new container.
 ``HIPPOCAMPUS_REQUIRE_AUTH``
     ``true`` by default: every request must carry a token. ``false`` is meant
     for local, single-user use only; every request is then treated as made by
@@ -136,6 +141,9 @@ class Settings:
     #: File holding the agents created through the service. ``None`` means
     #: ``agents.json`` in the data folder.
     agents_store: Path | None = None
+    #: File holding the direct messages between agents. ``None`` means
+    #: ``inbox.json`` in the data folder.
+    inbox_store: Path | None = None
     #: Whether every request must carry a valid token.
     require_auth: bool = True
     #: ``auto``, ``on`` or ``off``: when writes are committed to git.
@@ -210,12 +218,14 @@ class Settings:
         agents_file = read("AGENTS_FILE")
         data_dir = read("DATA_DIR")
         agents_store = read("AGENTS_STORE")
+        inbox_store = read("INBOX_STORE")
         return cls(
             base_path=_absolute(read("BASE") or "."),
             data_dir=_absolute(data_dir) if data_dir else None,
             agents_file=_absolute(agents_file) if agents_file else None,
             agents_json=read("AGENTS"),
             agents_store=_absolute(agents_store) if agents_store else None,
+            inbox_store=_absolute(inbox_store) if inbox_store else None,
             require_auth=read_bool("REQUIRE_AUTH", True),
             git_mode=read("GIT") or "auto",
             backup_remote=read("BACKUP_REMOTE"),
@@ -239,6 +249,12 @@ class Settings:
         """Path of the file holding the agents created through the service."""
         folder = self.data_dir or (self.base_path / DEFAULT_DATA_DIR_NAME)
         return self.agents_store if self.agents_store is not None else folder / "agents.json"
+
+    @property
+    def inbox_store_path(self) -> Path:
+        """Path of the file holding the direct messages between agents."""
+        folder = self.data_dir or (self.base_path / DEFAULT_DATA_DIR_NAME)
+        return self.inbox_store if self.inbox_store is not None else folder / "inbox.json"
 
     def validate(self) -> None:
         """Fail early, with a clear message, on a configuration that cannot run.

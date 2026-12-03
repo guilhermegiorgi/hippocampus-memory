@@ -421,6 +421,64 @@ class TaskListResponse(_Model):
     )
 
 
+# -- Inbox -------------------------------------------------------------------
+
+
+class MessageSendRequest(_Model):
+    """A direct message to another agent."""
+
+    to: str = Field(description="Id of the agent that receives the message.")
+    body: str = Field(
+        min_length=1,
+        max_length=4000,
+        description="The message. Short and to the point: what lasts belongs in a note.",
+    )
+
+
+class MessagesReadRequest(_Model):
+    """The messages to mark as read."""
+
+    ids: list[str] | None = Field(
+        default=None, description="Ids of the messages. Omit it to mark every unread message."
+    )
+
+
+class MessageRecord(BaseModel):
+    """A direct message."""
+
+    id: str
+    from_: str = Field(alias="from", description="Id of the agent that sent it.")
+    to: str = Field(description="Id of the agent that receives it.")
+    body: str
+    created_at: str
+    read: bool
+    read_at: str | None = None
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class MessageSentResponse(_Model):
+    """A message as it was sent."""
+
+    message: MessageRecord
+
+
+class InboxResponse(_Model):
+    """The messages in the caller's inbox."""
+
+    messages: list[MessageRecord]
+    count: int
+    unread: int = Field(description="How many messages are unread, whatever the filter.")
+    truncated: bool = Field(description="True when more messages match than were returned.")
+
+
+class MessagesReadResponse(_Model):
+    """The messages that were marked as read."""
+
+    marked: list[str]
+    unread: int
+
+
 # -- Backup ------------------------------------------------------------------
 
 
@@ -459,6 +517,10 @@ class ContextResponse(_Model):
     active_workstreams: list[WorkstreamSummary]
     open_tasks: list[TaskSummary] = Field(
         default_factory=list, description="Unfinished tasks assigned to the agent."
+    )
+    inbox_unread: int = Field(
+        default=0,
+        description="Direct messages waiting in the agent's inbox: read them with list_inbox.",
     )
     stats: dict[str, Any] = Field(description="Number of notes, in total and by type.")
     task: dict[str, Any] | None = Field(
