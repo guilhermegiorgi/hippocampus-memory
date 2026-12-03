@@ -1,0 +1,232 @@
+"""Tests for the MCP adapter, exercised through an in-memory MCP client."""
+
+import json
+from collections.abc import AsyncIterator
+
+import pytest
+from fastmcp import Client
+from fastmcp.exceptions import ToolError
+
+from hippocampus_memory.api.identity import RequestIdentity, acting_as
+from hippocampus_memory.api.mcp import describe_error
+from hippocampus_memory.domain.errors import InvalidContentError
+from hippocampus_memory.rules.auth import Agent
+from hippocampus_memory.service import BrainService
+
+pytestmark = pytest.mark.anyio
+
+TOOLS = [
+    "append_entry",
+    "create_agent",
+    "create_task",
+    "find_notes",
+    "get_backup_status",
+    "get_context",
+    "get_links",
+    "get_timeline",
+    "handoff_task",
+    "lint",
+    "list_agents",
+    "list_tasks",
+    "read_note",
+    "revoke_agent",
+    "set_handoff",
+    "sync_backup",
+    "update_task",
+    "write_note",
+]
+
+
+@pytest.fixture
+async def mcp_client(service: BrainService) -> AsyncIterator[Client]:
+    """An MCP client connected to the service, without a transport."""
+    from hippocampus_memory.api.mcp import build_mcp
+
+    async with Client(build_mcp(service, RequestIdentity(None))) as client:
+        yield client
+
+
+def payload(result) -> dict:
+    """Return the JSON a tool returned."""
+    return json.loads(result.content[0].text)
+
+
+async def test_every_operation_is_exposed_as_a_tool(mcp_client: Client):
+    tools = {tool.name: tool for tool in await mcp_client.list_tools()}
+
+    assert sorted(tools) == TOOLS
+    assert all(tool.description for tool in tools.values())
+    assert tools["read_note"].annotations.read_only_hint is True
+    assert tools["write_note"].annotations.read_only_hint is False
+    assert tools["write_note"].annotations.destructive_hint is True
+    assert tools["append_entry"].annotations.destructive_hint is False
+
+
+async def test_a_tool_runs_as_the_agent_of_the_request(
+    mcp_client: Client, owner: Agent, collaborator: Agent
+):
+    with acting_as(owner):
+        written = await mcp_client.call_tool(
+            "write_note",
+            {"note_id": "acme", "note_type": "org", "body": "# Acme\n\nA client."},
+        )
+    with acting_as(collaborator):
+        entry = await mcp_client.call_tool(
+            "append_entry",
+            {"target": "acme", "text": "Called to renew.", "source": "phone"},
+        )
+        context = await mcp_client.call_tool("get_context", {})
+
+    assert payload(written)["note"]["author"] == "guilherme"
+    assert payload(entry)["entry"] == "- 2026-12-03 14:05 Called to renew. (support-bot; phone)"
+    assert payload(context)["stats"]["notes"] == 2
+
+
+async def test_the_reading_tools(mcp_client: Client, owner: Agent):
+    with acting_as(owner):
+        await mcp_client.call_tool(
+            "write_note",
+            {
+                "note_id": "acme",
+                "note_type": "org",
+                "body": "# Acme\n\nA client.",
+                "aliases": ["Acme Corp"],
+            },
+        )
+        await mcp_client.call_tool(
+            "write_note",
+            {
+                "note_id": "renewal",
+                "note_type": "workstream",
+                "body": "# Renewal\n\nRenew with [[acme]].\n\n**State (2026-12-03):** Started.\n",
+                "fields": {"status": "active"},
+            },
+        )
+        await mcp_client.call_tool(
+            "append_entry", {"target": "timeline", "text": "Started → [[renewal]]"}
+        )
+
+        found = await mcp_client.call_tool("find_notes", {"query": "client", "note_type": "org"})
+        note = await mcp_client.call_tool("read_note", {"note_id": "acme"})
+        links = await mcp_client.call_tool("get_links", {"note_id": "acme"})
+        timeline = await mcp_client.call_tool(
+            "get_timeline", {"date_from": "2026-12-01", "date_to": "2026-12-31"}
+        )
+        context = await mcp_client.call_tool("get_context", {"task": "renew the contract"})
+        lint = await mcp_client.call_tool("lint", {})
+
+    assert [hit["id"] for hit in payload(found)["hits"]] == ["acme"]
+    assert payload(note)["title"] == "Acme"
+    assert [item["id"] for item in payload(links)["incoming"]] == ["renewal"]
+    assert payload(timeline)["count"] == 1
+    assert payload(context)["task"]["workstream"]["id"] == "renewal"
+    assert [item["id"] for item in payload(context)["active_workstreams"]] == ["renewal"]
+    assert payload(lint)["issues"] == []
+
+
+async def test_a_refused_write_becomes_a_tool_error_that_explains_how_to_fix_it(
+    mcp_client: Client, owner: Agent
+):
+    with pytest.raises(ToolError) as exc:
+        with acting_as(owner):
+            await mcp_client.call_tool(
+                "write_note",
+                {"note_id": "Acme Corp", "note_type": "widget", "body": "No heading."},
+            )
+
+    message = str(exc.value)
+    assert message.startswith("invalid_content: the write was rejected")
+    for code in ("invalid-id", "unknown-type", "missing-title"):
+        assert code in message
+
+
+async def test_a_call_without_an_authenticated_agent_is_refused(mcp_client: Client):
+    with pytest.raises(ToolError, match="unauthenticated"):
+        await mcp_client.call_tool("lint", {})
+
+
+async def test_the_handoff_can_be_written_through_mcp(mcp_client: Client, owner: Agent):
+    with acting_as(owner):
+        result = await mcp_client.call_tool("set_handoff", {"content": "## Goal\n\nContinue."})
+
+    assert payload(result)["path"] == "handoff.md"
+
+
+async def test_an_agent_can_admit_another_one_through_mcp(mcp_client: Client, curator: Agent):
+    with acting_as(curator):
+        created = await mcp_client.call_tool(
+            "create_agent", {"agent_id": "helper", "role": "collaborator"}
+        )
+        listed = await mcp_client.call_tool("list_agents", {})
+
+    assert payload(created)["token"].startswith("hc_")
+    assert "helper" in [item["id"] for item in payload(listed)["agents"]]
+
+    with pytest.raises(ToolError, match="permission_denied"):
+        with acting_as(curator):
+            await mcp_client.call_tool("create_agent", {"agent_id": "another", "role": "curator"})
+
+
+def test_an_error_is_described_with_its_code_and_details():
+    error = InvalidContentError("rejected", details=[{"code": "secret", "line": 3}])
+
+    text = describe_error(error)
+
+    assert text.startswith("invalid_content: rejected\n")
+    assert '"code": "secret"' in text
+
+
+async def test_an_agent_works_on_tasks_through_mcp(
+    mcp_client: Client, service: BrainService, owner: Agent, collaborator: Agent
+):
+    service.write_note(
+        owner,
+        "renewal",
+        "workstream",
+        "# Renewal with Acme\n\nRenew the contract.\n\n**State (2026-12-03):**\n\n- Started.\n",
+        fields={"status": "active"},
+    )
+    with acting_as(owner):
+        created = await mcp_client.call_tool(
+            "create_task",
+            {
+                "task_id": "sign",
+                "title": "Sign the contract",
+                "body": "For the renewal.",
+                "workstream": "renewal",
+            },
+        )
+    with acting_as(collaborator):
+        listed = await mcp_client.call_tool("list_tasks", {"workstream": "renewal"})
+        taken = await mcp_client.call_tool("update_task", {"task_id": "sign", "status": "doing"})
+        # A task is finished only with a note that says what was done.
+        with pytest.raises(ToolError, match="bad_request: a task is not marked 'done' without"):
+            await mcp_client.call_tool("update_task", {"task_id": "sign", "status": "done"})
+        handed = await mcp_client.call_tool(
+            "handoff_task",
+            {"task_id": "sign", "to": "guilherme", "done": "Draft written.", "next": "Review."},
+        )
+        context = await mcp_client.call_tool("get_context", {"task": "sign"})
+
+    assert payload(created)["task"]["status"] == "open"
+    assert [task["id"] for task in payload(listed)["tasks"]] == ["sign"]
+    assert payload(taken)["task"]["assignee"] == "support-bot"
+    assert payload(handed)["handoff"]["to"] == "guilherme"
+    assert payload(context)["agent"] == {"id": "support-bot", "role": "collaborator"}
+    assert payload(context)["task"]["task"]["id"] == "sign"
+
+    # Once the task is in other hands, the agent that handed it over lets it be.
+    with pytest.raises(ToolError, match="permission_denied"):
+        with acting_as(collaborator):
+            await mcp_client.call_tool("update_task", {"task_id": "sign", "status": "doing"})
+
+
+async def test_the_backup_status_is_available_through_mcp_without_a_remote(
+    mcp_client: Client, owner: Agent
+):
+    with acting_as(owner):
+        status = await mcp_client.call_tool("get_backup_status", {})
+
+        assert payload(status)["state"] == "off"
+        with pytest.raises(ToolError, match="bad_request: no backup remote is configured"):
+            await mcp_client.call_tool("sync_backup", {})

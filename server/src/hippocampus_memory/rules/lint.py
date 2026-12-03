@@ -1,0 +1,195 @@
+"""Checking a whole base against the rules of the guide.
+
+Reading every note and reporting what is wrong with each one is how a base
+stays trustworthy over time. The check is read-only: it reports problems and
+never changes a file. Deciding what to do about them belongs to the curator.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..domain.layout import FINISHED_STATUSES, UNFINISHED_STATUSES
+from ..domain.notes import Note
+from ..domain.timeutil import is_date, parse_month
+from ..storage.base import BrainBase
+from ..storage.search import SearchIndex
+from .secrets import find_secrets
+from .validation import Issue, secret_issues
+
+#: Label that opens a dated state block in a workstream.
+STATE_LABEL = "**State ("
+
+
+def lint_note(note: Note, base: BrainBase, known_ids: frozenset[str]) -> list[Issue]:
+    """Return every problem the rules find in one note."""
+    path = note.relative_path
+    issues: list[Issue] = []
+    for problem in note.problems:
+        issues.append(Issue("format", problem, None, path))
+    placement = base.layout.placement_problem(note)
+    if placement:
+        issues.append(Issue("placement", placement, None, path))
+
+    # The index is the base's own configuration and has no author.
+    if not note.author and note.type != "index":
+        issues.append(
+            Issue("missing-author", "the note does not say which agent wrote it", None, path)
+        )
+    contradicts = note.frontmatter.get("contradicts")
+    if isinstance(contradicts, (list, tuple)) and contradicts:
+        others = ", ".join(str(item) for item in contradicts)
+        issues.append(
+            Issue(
+                "contradiction-open",
+                f"the note is marked as contradicting {others};"
+                " a decision of source of truth must settle which one prevails",
+                None,
+                path,
+            )
+        )
+    spec = base.layout.get(note.type)
+    if spec is not None:
+        for name in spec.required:
+            if not str(note.frontmatter.get(name) or "").strip():
+                issues.append(
+                    Issue(
+                        "missing-field",
+                        f"a note of type {note.type} requires the field {name!r}",
+                        None,
+                        path,
+                    )
+                )
+        if note.type == "fact" and not str(note.frontmatter.get("verified") or "").strip():
+            issues.append(
+                Issue(
+                    "unverified-fact",
+                    "a fact has no verification date, so it is treated as unconfirmed",
+                    None,
+                    path,
+                )
+            )
+        if note.type == "task":
+            finished = note.status in FINISHED_STATUSES
+            if finished and not str(note.frontmatter.get("closed") or "").strip():
+                issues.append(
+                    Issue(
+                        "task-inconsistent",
+                        "the task is finished but has no closing date;"
+                        " change tasks through the service, or add a closed date",
+                        None,
+                        path,
+                    )
+                )
+            if not finished and str(note.frontmatter.get("closed") or "").strip():
+                issues.append(
+                    Issue(
+                        "task-inconsistent",
+                        "the task is not finished but has a closing date;"
+                        " change tasks through the service, or remove the closed date",
+                        None,
+                        path,
+                    )
+                )
+        if note.type == "workstream" and STATE_LABEL not in note.body:
+            issues.append(
+                Issue(
+                    "missing-state",
+                    "a workstream has no dated state block, such as **State (2026-01-31):**",
+                    None,
+                    path,
+                )
+            )
+        if note.size_bytes > spec.max_bytes:
+            issues.append(
+                Issue(
+                    "note-large",
+                    f"the note has {note.size_bytes} bytes, above the {spec.max_bytes}"
+                    " of its reference size; consider splitting it by subject",
+                    None,
+                    path,
+                )
+            )
+    if note.type == "timeline-daily" and not is_date(note.id):
+        issues.append(Issue("format", "the file name of a daily note must be a date", None, path))
+    if note.type == "timeline-monthly":
+        try:
+            parse_month(note.id)
+        except ValueError:
+            issues.append(
+                Issue("format", "the file name of a monthly note must be a month", None, path)
+            )
+
+    issues += secret_issues(note.raw, path)
+    for target in note.links():
+        if target != note.id and target not in known_ids:
+            issues.append(
+                Issue(
+                    "broken-link",
+                    f"the link [[{target}]] points to no note",
+                    None,
+                    path,
+                )
+            )
+    return issues
+
+
+def _open_tasks_of_closed_workstreams(base: BrainBase, index: SearchIndex) -> list[Issue]:
+    """Report the unfinished tasks that belong to a workstream already completed.
+
+    A workstream is closed when its note sits in ``workstreams/completed/``.
+    """
+    closed = {
+        meta.id for meta in index.all("workstream") if "/completed/" in f"/{meta.relative_path}"
+    }
+    issues: list[Issue] = []
+    for meta in index.with_field("task", "status", list(UNFINISHED_STATUSES)):
+        note = base.load(meta.relative_path)
+        owner = str(note.frontmatter.get("workstream") or "")
+        if owner in closed:
+            issues.append(
+                Issue(
+                    "task-inconsistent",
+                    f"the task is {note.status} but its workstream [[{owner}]] is completed;"
+                    " close the task or move it to another workstream",
+                    None,
+                    meta.relative_path,
+                )
+            )
+    return issues
+
+
+def lint_base(base: BrainBase, index: SearchIndex) -> dict[str, Any]:
+    """Check every note of a base and summarize the result.
+
+    Returns the issues in path order and, for each issue code, how many times it
+    occurs.
+    """
+    index.refresh(base)
+    known_ids = index.known_ids()
+    issues: list[Issue] = []
+    for meta in index.all():
+        issues += lint_note(base.load(meta.relative_path), base, known_ids)
+    issues += _open_tasks_of_closed_workstreams(base, index)
+    for note_id, paths in sorted(index.duplicates().items()):
+        for path in paths:
+            issues.append(
+                Issue(
+                    "duplicate-id",
+                    f"the id {note_id!r} is also used by another file: {', '.join(paths)}",
+                    None,
+                    path,
+                )
+            )
+    issues.sort(key=lambda issue: (issue.path, issue.line or 0, issue.code))
+    summary: dict[str, int] = {}
+    for issue in issues:
+        summary[issue.code] = summary.get(issue.code, 0) + 1
+    return {
+        "notes_checked": len(known_ids),
+        "issues": [issue.to_dict() for issue in issues],
+        "summary": summary,
+    }
+
+
+__all__ = ["STATE_LABEL", "find_secrets", "lint_base", "lint_note"]

@@ -1,0 +1,275 @@
+"""Configuration of the service, read from environment variables.
+
+Every setting is an environment variable whose name starts with
+``HIPPOCAMPUS_``:
+
+``HIPPOCAMPUS_BASE``
+    Folder of the base to serve. Default: the current folder.
+``HIPPOCAMPUS_DATA_DIR``
+    Folder for derived files, such as the search index. Default: a folder
+    called ``.hippocampus`` inside the base.
+``HIPPOCAMPUS_AGENTS_FILE``
+    Path of a JSON or YAML file that declares the agents and their tokens.
+``HIPPOCAMPUS_AGENTS``
+    The same declaration, as JSON text. The file takes precedence when both
+    are set.
+``HIPPOCAMPUS_AGENTS_STORE``
+    File holding the agents created through the service, with a digest of each
+    token. Default: ``agents.json`` in the data folder. Unlike the rest of that
+    folder, it is not rebuilt, so it belongs in the backup.
+``HIPPOCAMPUS_REQUIRE_AUTH``
+    ``true`` by default: every request must carry a token. ``false`` is meant
+    for local, single-user use only; every request is then treated as made by
+    the owner.
+``HIPPOCAMPUS_GIT``
+    ``auto`` by default: writes are committed when the base is inside a git
+    repository. ``on`` requires a repository, and ``off`` never commits.
+``HIPPOCAMPUS_BACKUP_REMOTE``
+    Address of a remote repository, such as a private one on GitHub, that
+    receives a copy of the base on its own. Unset by default: no backup. The
+    base has to be the root of its own git repository.
+``HIPPOCAMPUS_BACKUP_TOKEN``
+    Token used to reach that repository over http or https. It stays in the
+    environment and never enters the base or the repository.
+``HIPPOCAMPUS_BACKUP_BRANCH``
+    Branch of the remote that receives the base. Default: the branch checked out.
+``HIPPOCAMPUS_BACKUP_DELAY`` and ``HIPPOCAMPUS_BACKUP_RETRY``
+    Seconds to wait after a write before pushing (``15``), and before trying
+    again after a failed attempt (``300``).
+``HIPPOCAMPUS_HOST`` and ``HIPPOCAMPUS_PORT``
+    Address and port the server listens on. Defaults: ``127.0.0.1`` and ``8000``.
+``HIPPOCAMPUS_LOG_LEVEL``
+    Log level, such as ``info``. Default: ``info``.
+
+The tokens never live in the base. They come from a file outside it or from the
+environment. The agents file declares each agent with an id, a role and a
+token::
+
+    - agent: guilherme
+      role: owner
+      token: <a secret of at least 16 characters>
+    - agent: support-bot
+      role: collaborator
+      token: <another secret>
+
+``hippocampus token`` generates a suitable secret. The roles are ``owner``,
+``curator`` and ``collaborator``; see :mod:`hippocampus_memory.rules.auth`.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .backup import DEFAULT_DELAY_SECONDS, DEFAULT_RETRY_SECONDS
+from .rules.auth import StaticTokenStore
+
+#: Prefix of every environment variable the service reads.
+ENV_PREFIX = "HIPPOCAMPUS_"
+
+#: Name of the folder, inside the base, that holds derived files by default.
+DEFAULT_DATA_DIR_NAME = ".hippocampus"
+
+_GIT_MODES = ("auto", "on", "off")
+_TRUE_WORDS = ("true", "1", "yes", "on")
+_FALSE_WORDS = ("false", "0", "no", "off")
+
+
+def _absolute(path: str) -> Path:
+    """Return ``path`` expanded and absolute.
+
+    Resolving it now means the setting does not change later if the process
+    moves to another working folder.
+    """
+    return Path(path).expanduser().absolute()
+
+
+class ConfigurationError(ValueError):
+    """Raised when the configuration is missing something or contradicts itself.
+
+    It is raised before the server starts, so that a misconfigured service
+    never comes up in an unintended state, such as open to everyone.
+    """
+
+    def __init__(self, message: str, *, variable: str | None = None) -> None:
+        hint = f" (check {ENV_PREFIX}{variable})" if variable else ""
+        super().__init__(f"{message}{hint}")
+        self.variable = variable
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Every setting of the service, with its defaults."""
+
+    #: Folder of the base to serve.
+    base_path: Path = field(default_factory=Path.cwd)
+    #: Folder for derived files. ``None`` means ``.hippocampus`` inside the base.
+    data_dir: Path | None = None
+    #: File declaring the agents. ``None`` when the declaration comes from the
+    #: environment or when authentication is off.
+    agents_file: Path | None = None
+    #: Declaration of the agents as JSON text. ``None`` when a file is used.
+    agents_json: str | None = None
+    #: File holding the agents created through the service. ``None`` means
+    #: ``agents.json`` in the data folder.
+    agents_store: Path | None = None
+    #: Whether every request must carry a valid token.
+    require_auth: bool = True
+    #: ``auto``, ``on`` or ``off``: when writes are committed to git.
+    git_mode: str = "auto"
+    #: Address of the remote repository that receives a copy of the base.
+    #: ``None`` turns the backup off.
+    backup_remote: str | None = None
+    #: Token for an http or https remote. It never enters the base.
+    backup_token: str | None = None
+    #: Branch of the remote that receives the base. ``None`` means the branch
+    #: checked out.
+    backup_branch: str | None = None
+    #: Seconds to wait after a write before pushing.
+    backup_delay: float = DEFAULT_DELAY_SECONDS
+    #: Seconds to wait before trying again after a failed attempt.
+    backup_retry: float = DEFAULT_RETRY_SECONDS
+    #: Address the server listens on.
+    host: str = "127.0.0.1"
+    #: Port the server listens on.
+    port: int = 8000
+    #: Log level name, such as ``info``.
+    log_level: str = "info"
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
+        """Build the settings from ``env``, which defaults to the process environment.
+
+        An empty or blank variable counts as unset. Raises
+        :class:`ConfigurationError` when a value has the wrong kind.
+        """
+        source = os.environ if env is None else env
+
+        def read(name: str) -> str | None:
+            value = source.get(ENV_PREFIX + name, "")
+            return value.strip() or None
+
+        def read_bool(name: str, default: bool) -> bool:
+            value = read(name)
+            if value is None:
+                return default
+            if value.lower() in _TRUE_WORDS:
+                return True
+            if value.lower() in _FALSE_WORDS:
+                return False
+            raise ConfigurationError(f"must be true or false, not {value!r}", variable=name)
+
+        def read_int(name: str, default: int) -> int:
+            value = read(name)
+            if value is None:
+                return default
+            try:
+                return int(value)
+            except ValueError:
+                raise ConfigurationError(
+                    f"must be a whole number, not {value!r}", variable=name
+                ) from None
+
+        def read_seconds(name: str, default: float) -> float:
+            value = read(name)
+            if value is None:
+                return default
+            try:
+                seconds = float(value)
+            except ValueError:
+                raise ConfigurationError(
+                    f"must be a number of seconds, not {value!r}", variable=name
+                ) from None
+            if seconds < 0:
+                raise ConfigurationError("must not be negative", variable=name)
+            return seconds
+
+        agents_file = read("AGENTS_FILE")
+        data_dir = read("DATA_DIR")
+        agents_store = read("AGENTS_STORE")
+        return cls(
+            base_path=_absolute(read("BASE") or "."),
+            data_dir=_absolute(data_dir) if data_dir else None,
+            agents_file=_absolute(agents_file) if agents_file else None,
+            agents_json=read("AGENTS"),
+            agents_store=_absolute(agents_store) if agents_store else None,
+            require_auth=read_bool("REQUIRE_AUTH", True),
+            git_mode=read("GIT") or "auto",
+            backup_remote=read("BACKUP_REMOTE"),
+            backup_token=read("BACKUP_TOKEN"),
+            backup_branch=read("BACKUP_BRANCH"),
+            backup_delay=read_seconds("BACKUP_DELAY", DEFAULT_DELAY_SECONDS),
+            backup_retry=read_seconds("BACKUP_RETRY", DEFAULT_RETRY_SECONDS),
+            host=read("HOST") or "127.0.0.1",
+            port=read_int("PORT", 8000),
+            log_level=(read("LOG_LEVEL") or "info").lower(),
+        )
+
+    @property
+    def index_path(self) -> Path:
+        """Path of the search index database."""
+        folder = self.data_dir or (self.base_path / DEFAULT_DATA_DIR_NAME)
+        return folder / "index.sqlite3"
+
+    @property
+    def agents_store_path(self) -> Path:
+        """Path of the file holding the agents created through the service."""
+        folder = self.data_dir or (self.base_path / DEFAULT_DATA_DIR_NAME)
+        return self.agents_store if self.agents_store is not None else folder / "agents.json"
+
+    def validate(self) -> None:
+        """Fail early, with a clear message, on a configuration that cannot run.
+
+        A service that requires authentication needs at least one agent
+        declared. Without one, it would reject every request.
+        """
+        if self.git_mode not in _GIT_MODES:
+            raise ConfigurationError(
+                f"git mode must be one of {', '.join(_GIT_MODES)}, not {self.git_mode!r}",
+                variable="GIT",
+            )
+        if self.backup_remote is not None and self.git_mode == "off":
+            raise ConfigurationError(
+                "a backup remote is set but git mode is off;"
+                " the backup pushes commits, so the base has to be versioned",
+                variable="GIT",
+            )
+        if self.require_auth and self.agents_file is None and self.agents_json is None:
+            raise ConfigurationError(
+                "authentication is required but no agent is declared;"
+                " set an agents file or pass the declaration as JSON",
+                variable="AGENTS_FILE",
+            )
+
+    def load_agents(self) -> StaticTokenStore | None:
+        """Return the agents declared, or ``None`` when authentication is off.
+
+        Raises :class:`ConfigurationError` when the declaration cannot be read
+        or is not valid.
+        """
+        if not self.require_auth:
+            return None
+        if self.agents_file is not None:
+            try:
+                text = self.agents_file.read_text(encoding="utf-8")
+            except OSError as exc:
+                raise ConfigurationError(
+                    f"cannot read the agents file {self.agents_file}: {exc.strerror}",
+                    variable="AGENTS_FILE",
+                ) from exc
+        elif self.agents_json is not None:
+            text = self.agents_json
+        else:  # validate() runs first and refuses this configuration
+            raise ConfigurationError("no agent is declared", variable="AGENTS_FILE")
+        try:
+            declared: Any = yaml.safe_load(text)
+            return StaticTokenStore.from_config(declared)
+        except (ValueError, yaml.YAMLError) as exc:
+            raise ConfigurationError(
+                f"the agents declaration is not valid: {exc}", variable="AGENTS_FILE"
+            ) from exc

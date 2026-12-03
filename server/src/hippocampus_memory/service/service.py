@@ -1,0 +1,46 @@
+"""The operations agents use on a base.
+
+The service is the only place where the rules, the storage and the search
+index meet. It knows nothing about HTTP or MCP, so it can be embedded in
+another program or driven from a script.
+
+The operations come in three groups, each in a module of its own:
+
+Reading the base (:mod:`~hippocampus_memory.service.memory`)
+
+- :meth:`BrainService.get_context` — what to read first for a task.
+- :meth:`BrainService.find_notes` — search by words, optionally by type.
+- :meth:`BrainService.read_note` — one note by id.
+- :meth:`BrainService.get_links` — the notes a note points to, and those that point to it.
+- :meth:`BrainService.get_timeline` — what happened in a period.
+- :meth:`BrainService.lint` — every problem in the base.
+
+Writing to the base (:mod:`~hippocampus_memory.service.memory`)
+
+- :meth:`BrainService.append_entry` — add a dated entry to a note or to the day's log.
+- :meth:`BrainService.write_note` — create or replace a whole note.
+- :meth:`BrainService.set_handoff` — write the session handoff.
+
+Tasks (:mod:`~hippocampus_memory.service.tasks`)
+
+- :meth:`BrainService.list_tasks` — the tasks that match a status, an assignee or a workstream.
+- :meth:`BrainService.create_task` — create a task.
+- :meth:`BrainService.update_task` — change the status, the assignee or the due date of a task.
+- :meth:`BrainService.handoff_task` — hand a task over to another agent.
+
+Agents (:mod:`~hippocampus_memory.service.agents`)
+
+- :meth:`BrainService.create_agent` — admit a new agent and return its token once.
+- :meth:`BrainService.list_agents` — list the agents that may use the base.
+- :meth:`BrainService.revoke_agent` — stop accepting the token of an agent.
+"""
+
+from __future__ import annotations
+
+from .agents import AgentOperations
+
+__all__ = ["BrainService"]
+
+
+class BrainService(AgentOperations):
+    """Every operation of a base, independent of transport."""

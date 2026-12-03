@@ -1,0 +1,274 @@
+"""What every operation of the service shares.
+
+Each operation runs under one lock, finds the notes through the search index,
+applies the rules of the guide and commits what it writes. This module holds
+those parts. The groups of operations (memory, tasks, agents) are built on it,
+so that each describes only its own operations.
+
+Every write follows the same path: the base is brought up to date with what is
+on disk, the rules are applied, the file is written atomically, the search
+index is updated, and the change is committed to git under the author's name.
+Writes are serialized, so two agents writing at the same moment never
+overwrite each other.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import threading
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ..domain.entries import TimelineEntry
+from ..domain.errors import BadRequestError, InvalidContentError, NotFoundError
+from ..domain.identity import Agent
+from ..domain.notes import Note, render_note, split_frontmatter
+from ..domain.timeutil import UTC, Clock, load_timezone, parse_date, timestamp
+from ..rules.validation import Issue
+from ..storage.agents import AgentRegistry
+from ..storage.base import BrainBase
+from ..storage.git import GitBackend
+from ..storage.search import NoteMeta, SearchIndex
+
+#: Values of ``target`` that mean the daily timeline rather than a note.
+DAY_TARGETS = ("timeline", "day")
+
+_DAYS_BEFORE_END = 6
+
+#: Sentinel for "the index file has not been read yet".
+_UNREAD = object()
+
+
+def _parse_day(value: str) -> dt.date:
+    """Parse a date given as an argument, refusing a malformed one clearly."""
+    try:
+        return parse_date(value)
+    except ValueError:
+        raise BadRequestError(f"invalid date {value!r}: use YYYY-MM-DD") from None
+
+
+@dataclass(frozen=True)
+class Limits:
+    """Bounds that keep one request from flooding a base or a response."""
+
+    #: Largest accepted size of a dated entry or of a handoff.
+    max_entry_bytes: int = 8192
+    #: Largest accepted size of a note's body.
+    max_note_bytes: int = 65536
+    #: Largest number of search hits returned.
+    max_search_hits: int = 50
+    #: Largest number of timeline entries returned.
+    max_timeline_entries: int = 500
+    #: Largest number of tasks returned by one listing.
+    max_tasks: int = 500
+
+
+class ServiceCore:
+    """The storage, the rules and the lock behind every operation."""
+
+    def __init__(
+        self,
+        base: BrainBase,
+        index: SearchIndex,
+        git: GitBackend,
+        *,
+        registry: AgentRegistry,
+        declared_agents: Sequence[Agent] = (),
+        clock: Clock | None = None,
+        limits: Limits | None = None,
+    ) -> None:
+        self.base = base
+        self.index = index
+        self.git = git
+        #: The agents created through the service, with a digest of each token.
+        self.agents = registry
+        #: The agents declared in the configuration. They cannot be changed
+        #: while the service runs.
+        self.declared_agents = list(declared_agents)
+        self.clock = clock if clock is not None else Clock()
+        self.limits = limits if limits is not None else Limits()
+        self._lock = threading.RLock()
+        self._listeners: list[Callable[[str], None]] = []
+        self._timezone_key: Any = _UNREAD
+        self._timezone: dt.tzinfo = UTC
+
+    # -- Coordination ----------------------------------------------------------
+
+    @property
+    def lock(self) -> threading.RLock:
+        """The lock every operation holds. Files of the base change only inside it."""
+        return self._lock
+
+    def on_commit(self, listener: Callable[[str], None]) -> None:
+        """Call ``listener`` with the commit identifier after every commit.
+
+        The backup uses this to know that the base has something to push.
+        """
+        self._listeners.append(listener)
+
+    def rescan(self) -> None:
+        """Bring the index up to date with files changed outside the service.
+
+        Call with the lock held, as the backup does after merging the remote.
+        """
+        self.index.refresh(self.base)
+
+    def _sync(self) -> None:
+        """Bring the index up to date with the files. Call inside the lock."""
+        self.index.refresh(self.base)
+
+    # -- Time ------------------------------------------------------------------
+
+    def timezone(self) -> dt.tzinfo:
+        """Return the timezone declared in the index.
+
+        The index is read again only when its file changes. A missing, empty or
+        placeholder value means UTC.
+        """
+        try:
+            stat = self.base.index_file.stat()
+            key: Any = (stat.st_mtime_ns, stat.st_size)
+        except FileNotFoundError:
+            key = None
+        if key != self._timezone_key:
+            frontmatter, _, _ = split_frontmatter(self.base.read_optional("index.md") or "")
+            declared = frontmatter.get("timezone")
+            name = str(declared).strip() if declared is not None else ""
+            self._timezone = load_timezone(name) if name and not name.startswith("<") else UTC
+            self._timezone_key = key
+        return self._timezone
+
+    def _now(self) -> dt.datetime:
+        """Return the current moment in the base's timezone."""
+        return self.clock.now(self.timezone())
+
+    def _stamp(self) -> str:
+        """Return the current moment as ``YYYY-MM-DD HH:MM``, in the base's timezone."""
+        return timestamp(self._now())
+
+    def _iso(self) -> str:
+        """Return the current moment as an ISO timestamp, to the second.
+
+        Used outside the notes, in records that programs compare, such as the
+        agents created through the service.
+        """
+        return self._now().isoformat(timespec="seconds")
+
+    # -- Reading ---------------------------------------------------------------
+
+    def _load(self, note_id: str) -> Note:
+        """Read the note with the given id. Call inside the lock."""
+        meta = self.index.resolve(note_id)
+        if meta is None:
+            raise NotFoundError(f"no note has the id {note_id!r}")
+        return self.base.load(meta.relative_path)
+
+    def _known_ids(self) -> frozenset[str]:
+        """Return every id that exists in the base. Call inside the lock."""
+        return self.index.known_ids()
+
+    # -- Rules -----------------------------------------------------------------
+
+    @staticmethod
+    def _reject(issues: Collection[Issue]) -> None:
+        """Raise if ``issues`` is not empty, listing every issue found."""
+        if issues:
+            raise InvalidContentError(
+                "the write was rejected because it breaks a rule of the base",
+                details=[issue.to_dict() for issue in issues],
+            )
+
+    def _check_type(self, note_type: str | None) -> None:
+        """Refuse a type the base does not know."""
+        if note_type is not None and note_type not in self.base.layout:
+            raise BadRequestError(
+                f"unknown type {note_type!r}. Known types: {', '.join(self.base.layout.types)}"
+            )
+
+    # -- Shapes of the answers -------------------------------------------------
+
+    @staticmethod
+    def _summary(meta: NoteMeta) -> dict[str, str]:
+        return {
+            "id": meta.id,
+            "type": meta.type,
+            "title": meta.title,
+            "path": meta.relative_path,
+        }
+
+    @staticmethod
+    def _entry_to_dict(entry: TimelineEntry) -> dict[str, Any]:
+        return {
+            "time": entry.time,
+            "end": entry.end,
+            "text": entry.text,
+            "links": list(entry.links),
+        }
+
+    def _clamp(self, limit: int) -> int:
+        """Keep a requested limit between 1 and the configured maximum."""
+        return max(1, min(int(limit), self.limits.max_search_hits))
+
+    # -- Writing ---------------------------------------------------------------
+
+    def _commit(self, paths: Sequence[Path], message: str, agent_id: str) -> str | None:
+        """Commit a write under the agent's name, then tell the listeners."""
+        commit = self.git.commit(paths, message, agent_id)
+        if commit is not None:
+            for listener in self._listeners:
+                listener(commit)
+        return commit
+
+    def _after_write(
+        self, relative_path: str, message: str, agent: Agent, **extra: Any
+    ) -> dict[str, Any]:
+        """Index the file just written and commit it. Call inside the lock."""
+        note = self.base.load(relative_path)
+        self.index.upsert(note)
+        return {
+            "path": note.relative_path,
+            "commit": self._commit([note.path], message, agent.id),
+            **extra,
+        }
+
+    def _write_note_file(
+        self,
+        *,
+        note_id: str,
+        note_type: str,
+        body: str,
+        aliases: Collection[str],
+        fields: Mapping[str, Any],
+        agent: Agent,
+        existing: Note | None,
+        message: str,
+    ) -> dict[str, Any]:
+        """Write a whole note, index it and commit it. Call inside the lock, after validation.
+
+        The file goes to the folder of its type. When the note already exists
+        and its folder changed, the old file is removed and both files are part
+        of the same commit. The author of an existing note never changes.
+        """
+        frontmatter = {"aliases": list(aliases), **fields}
+        relative_path = self.base.layout.relative_path_for(note_id, note_type, frontmatter)
+        moved_from = (
+            existing.relative_path if existing and existing.relative_path != relative_path else None
+        )
+        text = render_note(
+            note_id,
+            note_type,
+            {"author": existing.author if existing else agent.id, **frontmatter},
+            body,
+        )
+        path = self.base.write(relative_path, text)
+        touched = [path]
+        if moved_from is not None:
+            self.base.remove(moved_from)
+            self.index.remove(moved_from)
+            assert existing is not None  # only an existing note can move
+            touched.append(existing.path)
+        note = self.base.load(relative_path)
+        self.index.upsert(note)
+        return {"note": note, "path": path, "commit": self._commit(touched, message, agent.id)}

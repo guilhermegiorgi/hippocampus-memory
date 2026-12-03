@@ -1,0 +1,381 @@
+"""The operations on the memory itself: reading the base and writing to it.
+
+These are the operations the guide asks of any agent: read what matters before
+working, search, follow links, read the timeline, and record as things happen.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Collection, Mapping
+from typing import Any
+
+from ..domain.entries import parse_daily_entries
+from ..domain.errors import BadRequestError, InvalidContentError, PermissionDeniedError
+from ..domain.identity import Agent
+from ..domain.notes import body_without_title, render_note
+from ..domain.timeutil import clock_time, timestamp, weekday
+from ..rules.auth import CLOSING_STATUSES, Permissions
+from ..rules.digest import RULES_DIGEST
+from ..rules.lint import lint_base
+from ..rules.tasks import assignee_of
+from ..rules.validation import validate_note, validate_text
+from .base import DAY_TARGETS, _parse_day
+from .tasks import TaskOperations
+
+_DAYS_BEFORE_END = 6
+
+
+class MemoryOperations(TaskOperations):
+    """Reading the base, and writing notes, entries and the session handoff."""
+
+    # -- Reading ----------------------------------------------------------------
+
+    def get_context(
+        self,
+        task: str | None = None,
+        include_guide: bool = False,
+        agent: Agent | None = None,
+    ) -> dict[str, Any]:
+        """Return what an agent should read before working on ``task``.
+
+        The payload holds the configuration declared in ``index.md``, the short
+        rules, the text of the index and of the handoff, the active workstreams
+        with how many unfinished tasks each one holds, and the size of the base.
+
+        With ``agent``, the unfinished tasks assigned to it come along, since
+        those are what it was working on. With ``task``, the task or the
+        workstream it names comes in full, with the notes it links to and its
+        unfinished tasks.
+        """
+        with self._lock:
+            self._sync()
+            index_note = self.base.load("index.md") if self.base.index_file.is_file() else None
+            frontmatter = index_note.frontmatter if index_note else {}
+            tasks = self._tasks()
+            mine = (
+                [
+                    self._task_dict(item)
+                    for item in self._unfinished(tasks)
+                    if assignee_of(item) == agent.id
+                ]
+                if agent is not None
+                else []
+            )
+            payload: dict[str, Any] = {
+                "base": {
+                    "title": index_note.title if index_note else self.base.root.name,
+                    **{
+                        key: frontmatter.get(key)
+                        for key in ("owner", "language", "timezone", "curator")
+                    },
+                },
+                "agent": agent.to_dict() if agent is not None else None,
+                "rules": RULES_DIGEST,
+                "index": body_without_title(index_note.body).strip() if index_note else None,
+                "handoff": self.base.read_optional("handoff.md"),
+                "active_workstreams": [
+                    self.workstream_summary(meta, tasks)
+                    for meta in self.index.all("workstream")
+                    if f"/{meta.relative_path}".count("/active/") == 1
+                ],
+                "open_tasks": mine,
+                "stats": self.index.stats(),
+                "task": None,
+            }
+            if task and task.strip():
+                context = self.task_context(task.strip(), tasks)
+                # A task that names nothing known leaves the context as it is.
+                if context["workstream"] is not None or context["task"] is not None:
+                    payload["task"] = context
+            if include_guide:
+                payload["guide"] = self.base.read_optional("AGENTS.md")
+            return payload
+
+    def find_notes(
+        self, query: str, note_type: str | None = None, limit: int = 20
+    ) -> dict[str, Any]:
+        """Search the base for the words of ``query``.
+
+        A note matches on its id, title, aliases or body. Hits are ranked by
+        relevance, and a note whose id equals the query comes first.
+        """
+        self._check_type(note_type)
+        with self._lock:
+            self._sync()
+            hits = self.index.search(query, note_type, self._clamp(limit))
+        return {"query": query, "type": note_type, "hits": hits}
+
+    def read_note(self, note_id: str) -> dict[str, Any]:
+        """Return one note by id: frontmatter, body, links and format problems."""
+        with self._lock:
+            self._sync()
+            return self._load(note_id).to_dict()
+
+    def get_links(self, note_id: str) -> dict[str, Any]:
+        """Return the links of a note in both directions.
+
+        ``outgoing`` lists the notes it points to, marking those that do not
+        exist. ``incoming`` lists the notes that point to it.
+        """
+        with self._lock:
+            self._sync()
+            note = self._load(note_id)
+            outgoing: list[dict[str, Any]] = []
+            for target in note.links():
+                meta = self.index.resolve(target)
+                entry: dict[str, Any] = {"id": target, "exists": meta is not None}
+                if meta is not None:
+                    entry.update(type=meta.type, title=meta.title, path=meta.relative_path)
+                outgoing.append(entry)
+            incoming = [
+                self._summary(meta)
+                for meta in self.index.with_text(note.id)
+                if meta.id != note.id and note.id in self.base.load(meta.relative_path).links()
+            ]
+            return {"id": note.id, "outgoing": outgoing, "incoming": incoming}
+
+    def get_timeline(
+        self,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        about: str | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Return the timed entries of the daily notes in a period.
+
+        ``date_from`` and ``date_to`` are ``YYYY-MM-DD`` and inclusive. When
+        ``date_to`` is omitted it is today; when ``date_from`` is omitted the
+        period starts six days before ``date_to``. With ``about``, only the
+        entries that link to that note are returned.
+        """
+        end = _parse_day(date_to) if date_to else self._now().date()
+        start = _parse_day(date_from) if date_from else end - dt.timedelta(days=_DAYS_BEFORE_END)
+        if start > end:
+            raise BadRequestError("the start date is after the end date")
+        cap = min(int(limit), self.limits.max_timeline_entries)
+
+        days: list[dict[str, Any]] = []
+        count = 0
+        truncated = False
+        with self._lock:
+            self._sync()
+            notes = [
+                meta
+                for meta in self.index.all("timeline-daily")
+                if start.isoformat() <= meta.id <= end.isoformat()
+            ]
+            for meta in notes:
+                entries = parse_daily_entries(self.base.load(meta.relative_path).body)
+                if about:
+                    entries = [entry for entry in entries if about in entry.links]
+                if not entries:
+                    continue
+                room = cap - count
+                if room <= 0:
+                    truncated = True
+                    break
+                if len(entries) > room:
+                    entries = entries[:room]
+                    truncated = True
+                days.append({"date": meta.id, "entries": [self._entry_to_dict(e) for e in entries]})
+                count += len(entries)
+                if truncated:
+                    break
+        return {
+            "from": start.isoformat(),
+            "to": end.isoformat(),
+            "about": about,
+            "days": days,
+            "count": count,
+            "truncated": truncated,
+        }
+
+    def lint(self) -> dict[str, Any]:
+        """Check every note of the base against the rules and summarize the result."""
+        with self._lock:
+            return lint_base(self.base, self.index)
+
+    def stats(self) -> dict[str, Any]:
+        """Return how many notes the base holds, in total and by type."""
+        with self._lock:
+            self._sync()
+            return self.index.stats()
+
+    # -- Writing ----------------------------------------------------------------
+
+    def append_entry(
+        self,
+        agent: Agent,
+        target: str,
+        text: str,
+        source: str | None = None,
+        day: str | None = None,
+    ) -> dict[str, Any]:
+        """Append a dated entry to a note, or to the daily timeline.
+
+        This is the write every role may use on any note. ``target`` is the id
+        of the note, or ``timeline`` to write in the daily note of ``day``
+        (today by default). An entry in a note carries the time and the author::
+
+            - 2026-01-31 09:41 Deployed version 1.2 (atlas; observed: health check)
+
+        ``source`` says who informed or how the fact was checked. An entry in
+        the daily timeline carries only the time, as in the guide.
+        """
+        text = (text or "").strip()
+        if not text:
+            raise BadRequestError("text is empty")
+        source_text = source.strip() if source and source.strip() else ""
+        with self._lock:
+            self._sync()
+            now = self._now()
+            issues = validate_text(text, self._known_ids(), self.limits.max_entry_bytes)
+            self._reject(issues)
+            if target in DAY_TARGETS:
+                return self._append_to_day(agent, now, text, day)
+            note = self._load(target)
+            attribution = agent.id + (f"; {source_text}" if source_text else "")
+            entry = f"- {timestamp(now)} {text} ({attribution})"
+            self.base.write(note.relative_path, note.raw.rstrip("\n") + "\n" + entry + "\n")
+            return self._after_write(
+                note.relative_path, f"append_entry: {note.id}", agent, entry=entry
+            )
+
+    def _append_to_day(
+        self, agent: Agent, now: dt.datetime, text: str, day: str | None
+    ) -> dict[str, Any]:
+        """Write an entry in the daily note. Call inside the lock."""
+        date = _parse_day(day) if day else now.date()
+        relative_path = self.base.layout.relative_path_for(date.isoformat(), "timeline-daily", {})
+        if self.index.find_by_path(relative_path) is not None:
+            existing = self.base.load(relative_path)
+            raw, author = existing.raw, existing.author
+        else:
+            author = agent.id
+            raw = render_note(
+                date.isoformat(),
+                "timeline-daily",
+                {"aliases": [], "author": agent.id},
+                f"# {date.isoformat()} ({weekday(date)})\n",
+            )
+        entry = f"- {clock_time(now)} {text}"
+        # The first entry follows the heading after a blank line, as in the guide.
+        separator = "\n" if "\n- " in raw else "\n\n"
+        self.base.write(relative_path, raw.rstrip("\n") + separator + entry + "\n")
+        result = self._after_write(
+            relative_path, f"append_entry: timeline {date.isoformat()}", agent, entry=entry
+        )
+        result["author"] = author
+        return result
+
+    def write_note(
+        self,
+        agent: Agent,
+        note_id: str,
+        note_type: str,
+        body: str,
+        aliases: Collection[str] = (),
+        fields: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Create or replace a whole note.
+
+        The file is placed by the note's type, so an agent never chooses a
+        folder. ``body`` is the Markdown after the frontmatter and must start
+        with a level-one heading. ``fields`` holds extra frontmatter such as
+        ``status`` or ``verified``; ``id``, ``type``, ``aliases`` and ``author``
+        are set by the service.
+
+        Replacing a note keeps its original author. A collaborator may replace
+        only a note it created; changing a note's type or closing a workstream
+        requires the curator or the owner. A task is created with
+        :meth:`create_task`, and its status and its assignee change with the
+        task operations.
+        """
+        sent = dict(fields or {})
+        clean_aliases = [str(alias).strip() for alias in aliases]
+        with self._lock:
+            self._sync()
+            existing_meta = self.index.resolve(note_id)
+            existing = self.base.load(existing_meta.relative_path) if existing_meta else None
+            touches_task = note_type == "task" or (existing is not None and existing.type == "task")
+            if touches_task and (existing is None or existing.type != note_type):
+                raise InvalidContentError(
+                    "a task is a note created with the task operations",
+                    details=[
+                        {
+                            "code": "task-operation",
+                            "message": "create a task with create_task; to change the type of a"
+                            " task note, ask the curator to work on the file",
+                        }
+                    ],
+                )
+            fields = sent
+            if existing is not None and existing.type == "task":
+                fields, task_issues = self.guard_task_note(note_type, sent, existing)
+                if task_issues:
+                    raise InvalidContentError(
+                        "the write was rejected because it breaks a rule of the base",
+                        details=task_issues,
+                    )
+            if existing is not None and not Permissions.may_replace_note(agent, existing):
+                raise PermissionDeniedError(
+                    f"a {agent.role.value} may only replace a note it created."
+                    f" {note_id!r} was created by {existing.author!r};"
+                    " use append_entry to add a dated entry, or ask the curator."
+                )
+            issues = validate_note(
+                note_id=note_id,
+                note_type=note_type,
+                body=body,
+                aliases=clean_aliases,
+                fields=fields,
+                layout=self.base.layout,
+                known_ids=self._known_ids(),
+                max_bytes=self.limits.max_note_bytes,
+            )
+            self._reject(issues)
+            if existing is not None:
+                status = str(fields.get("status") or "").lower()
+                closing = status in CLOSING_STATUSES and status != existing.status
+                if closing and not Permissions.may_close(agent):
+                    raise PermissionDeniedError(
+                        f"a {agent.role.value} may not close a workstream or a case;"
+                        " only the owner decides that, or the curator on the owner's behalf."
+                    )
+                if existing.relative_path != self.base.layout.relative_path_for(
+                    note_id, note_type, fields | {"aliases": clean_aliases}
+                ) and not Permissions.may_move_note(agent):
+                    raise PermissionDeniedError(
+                        f"a {agent.role.value} may not change the type or the folder"
+                        " of a note; ask the curator."
+                    )
+            result = self._write_note_file(
+                note_id=note_id,
+                note_type=note_type,
+                body=body,
+                aliases=clean_aliases,
+                fields=fields,
+                agent=agent,
+                existing=existing,
+                message=f"write_note: {note_id}",
+            )
+            return {"note": result["note"].to_dict(), "commit": result["commit"]}
+
+    def set_handoff(self, agent: Agent, content: str) -> dict[str, Any]:
+        """Write the session handoff.
+
+        The handoff holds only what is not yet in a note. Its links must point
+        to existing notes, and it holds no credential, like everything else.
+        """
+        content = (content or "").strip("\n") + "\n"
+        with self._lock:
+            self._sync()
+            issues = validate_text(content, self._known_ids(), self.limits.max_entry_bytes)
+            self._reject(issues)
+            header = f"<!-- handoff written by {agent.id} at {timestamp(self._now())} -->\n"
+            path = self.base.write("handoff.md", header + content)
+            return {
+                "path": "handoff.md",
+                "commit": self._commit([path], "set_handoff", agent.id),
+            }

@@ -1,0 +1,153 @@
+"""Making the authenticated agent available to the code that handles a request.
+
+Authentication happens once, in an ASGI middleware, before any route or MCP
+tool runs. The middleware checks the bearer token, writes the agent into a
+context variable and lets the request continue. The handlers then ask
+:class:`RequestIdentity` for the agent, without touching headers or tokens
+themselves.
+
+A context variable set in an ASGI middleware is visible to everything that
+runs while handling that request, including a mounted application and the
+thread in which a synchronous handler runs.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from collections.abc import Awaitable, Callable, Iterator
+from contextvars import ContextVar
+from typing import Any
+
+from fastmcp.server.dependencies import get_http_headers
+
+from ..domain.errors import AuthenticationError
+from ..domain.identity import new_token
+from ..rules.auth import Agent, TokenStore
+
+#: The application wrapped by the middleware, called as ``app(scope, receive, send)``.
+_Authorizes = Callable[[dict[str, Any], Any, Any], Awaitable[None]]
+
+_current_agent: ContextVar[Agent | None] = ContextVar("hippocampus_current_agent", default=None)
+
+_WWW_AUTHENTICATE = b'Bearer realm="hippocampus"'
+
+
+def current_agent() -> Agent | None:
+    """Return the agent authenticated for the current request, if there is one."""
+    return _current_agent.get()
+
+
+@contextlib.contextmanager
+def acting_as(agent: Agent) -> Iterator[None]:
+    """Run the code inside the block as ``agent``.
+
+    Used when the service is embedded in another program, which has its own way
+    of identifying the caller, and in tests.
+    """
+    token = _current_agent.set(agent)
+    try:
+        yield
+    finally:
+        _current_agent.reset(token)
+
+
+__all__ = ["BearerTokenMiddleware", "RequestIdentity", "acting_as", "current_agent", "new_token"]
+
+
+class BearerTokenMiddleware:
+    """Require a bearer token on every HTTP request, except for public paths.
+
+    The middleware is written directly against ASGI instead of inheriting from
+    a helper class, so that it passes streamed responses through untouched.
+    Streaming is how the MCP transport delivers its events.
+    """
+
+    #: Paths that answer without a token.
+    PUBLIC_PATHS = frozenset({"/health"})
+
+    def __init__(self, app: _Authorizes, store: TokenStore) -> None:
+        self.app = app
+        self._store = store
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        """Authenticate the request and continue, or answer ``401``."""
+        if scope["type"] != "http" or scope.get("path") in self.PUBLIC_PATHS:
+            await self.app(scope, receive, send)
+            return
+        agent = self._authenticate(scope)
+        if agent is None:
+            await _reject(send, "Missing or invalid bearer token.")
+            return
+        state = scope.setdefault("state", {})
+        state["agent"] = agent
+        token = _current_agent.set(agent)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            _current_agent.reset(token)
+
+    def _authenticate(self, scope: dict[str, Any]) -> Agent | None:
+        headers = {name.decode().lower(): value for name, value in scope.get("headers", [])}
+        scheme, _, credential = headers.get("authorization", b"").decode().partition(" ")
+        if scheme.lower() != "bearer" or not credential.strip():
+            return None
+        return self._store.authenticate(credential.strip())
+
+
+async def _reject(send: Any, message: str) -> None:
+    """Send a ``401`` response that tells the client a bearer token is expected."""
+    body = f'{{"error": {{"code": "unauthenticated", "message": "{message}"}}}}'.encode()
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 401,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode()),
+                (b"www-authenticate", _WWW_AUTHENTICATE),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
+
+
+class RequestIdentity:
+    """The agent on whose behalf an operation runs.
+
+    The agent normally comes from the middleware. When the MCP server is used
+    in memory, without an HTTP request, there is no middleware; the agent is
+    then looked up from the request headers if the MCP server has a request,
+    and otherwise taken from the fallback. A fallback exists only when
+    authentication is deliberately off, in which case every caller is the
+    owner.
+    """
+
+    def __init__(self, store: TokenStore | None, fallback: Agent | None = None) -> None:
+        self._store = store
+        self._fallback = fallback
+
+    def current(self) -> Agent:
+        """Return the agent for the current request, or raise :class:`AuthenticationError`."""
+        agent = _current_agent.get()
+        if agent is None and self._store is not None:
+            agent = self._from_headers()
+        if agent is None:
+            agent = self._fallback
+        if agent is None:
+            raise AuthenticationError(
+                "this operation needs an authenticated agent:"
+                " send the request with a valid bearer token"
+            )
+        return agent
+
+    def _from_headers(self) -> Agent | None:
+        """Authenticate the agent from the headers of the current MCP request."""
+        try:
+            headers = get_http_headers(include_all=True)
+        except Exception:
+            # Outside an MCP request there are no headers to read.
+            return None
+        scheme, _, credential = headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not credential.strip():
+            return None
+        return self._store.authenticate(credential.strip()) if self._store else None

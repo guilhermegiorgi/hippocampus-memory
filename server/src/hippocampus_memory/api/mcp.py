@@ -1,0 +1,465 @@
+"""The MCP adapter.
+
+The same operations as the REST adapter, exposed as MCP tools so that any agent
+that speaks MCP can use the base. An agent calls ``get_context`` first and then
+reads, searches, works and records in a loop.
+
+The tools are described the way an agent needs to choose between them: each
+description says what the tool does, when to use it, what another tool to use
+instead, and what comes back. The server instructions state the loop, so that
+an agent on its thousandth call is still following the same few steps as on its
+first.
+
+The tools are thin: each one asks :class:`RequestIdentity` for the agent and
+calls the service. A refusal by the service becomes a tool error whose message
+starts with the error code and lists what to fix.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from typing import Any
+
+from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+
+from ..backup import BackupSync, no_backup
+from ..domain.errors import BadRequestError, HippocampusError, PermissionDeniedError
+from ..domain.identity import Role
+from ..service import BrainService
+from .identity import RequestIdentity
+
+#: Marks tools that change nothing in the base.
+_READ_ONLY = {"readOnlyHint": True}
+
+#: Marks tools that only add to the base, without changing what exists.
+_APPEND_ONLY = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False}
+
+#: Marks the tool that can replace a whole note.
+_DESTRUCTIVE = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False}
+
+#: Marks a tool that reaches outside the base and can be repeated without harm.
+_IDEMPOTENT = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True}
+
+INSTRUCTIONS = """\
+This server gives access to a Markdown knowledge base: the long-term memory of its owner.
+Work in a loop:
+1. Orient. Call `get_context` first, with the task when there is one. It returns the `rules` of
+   the base, the tasks assigned to you and the workstream for the task. Follow the `rules`.
+2. Plan. `list_tasks` shows what is open and who holds it. Before work that takes more than one
+   step, take a task with `update_task` or create one with `create_task`.
+3. Read what you need with `read_note`, `get_links`, `get_timeline` and `find_notes`.
+   Search before asking the owner anything.
+4. Act. The work itself happens outside this base.
+5. Record as you go, not at the end: `append_entry` for a dated fact, `write_note` for a new
+   note, `update_task` for the state of the task.
+6. Close the loop. Mark a task `done` only with a note saying what was done. When another agent
+   continues a task, hand it over with `handoff_task`. Call `set_handoff` before the session ends.
+To admit another agent, call `create_agent`. Its token goes straight to that agent through a
+secure channel and never into a note.
+A write that breaks a rule is rejected with every problem listed. Fix them all and send it
+again. Never send a password, token or key.
+"""
+
+
+def describe_error(exc: HippocampusError) -> str:
+    """Return the message of a tool error: the code, the explanation and how to fix it."""
+    text = f"{exc.code}: {exc.message}"
+    if exc.details is not None:
+        text += "\n" + json.dumps(exc.details, indent=2, ensure_ascii=False)
+    return text
+
+
+def build_mcp(
+    service: BrainService, identity: RequestIdentity, backup: BackupSync | None = None
+) -> FastMCP:
+    """Return an MCP server exposing the operations of ``service`` as tools.
+
+    ``backup`` is the sync to the remote repository, when one is configured.
+
+    The agent behind each call comes from ``identity``. The server can be run on
+    its own or mounted in a FastAPI application; see
+    :mod:`hippocampus_memory.api.app`.
+    """
+    mcp = FastMCP(name="Hippocampus Memory", instructions=INSTRUCTIONS)
+
+    def perform(operation: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """Run a service call as the authenticated agent, turning a refusal into a tool error.
+
+        The agent is asked for first, so that a call without one is refused even
+        when no HTTP request carried it.
+        """
+        try:
+            identity.current()
+            return operation()
+        except HippocampusError as exc:
+            raise ToolError(describe_error(exc)) from exc
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def get_context(task: str | None = None, include_guide: bool = False) -> dict[str, Any]:
+        """Return what to read before working on a task. Call this first.
+
+        Args:
+            task: The id of a task or of a workstream, or a few words describing the task.
+                The task or the workstream is returned in full, with the notes it links to
+                and its unfinished tasks.
+            include_guide: True to also return the complete text of the base's guide.
+
+        Returns:
+            The base configuration, the short rules, the index, the handoff, the active
+            workstreams, the tasks assigned to you and the size of the base. With a task,
+            it also comes in full.
+        """
+        return perform(lambda: service.get_context(task, include_guide, identity.current()))
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def find_notes(query: str, note_type: str | None = None, limit: int = 20) -> dict[str, Any]:
+        """Search the base for words, in ids, titles, aliases and bodies.
+
+        Args:
+            query: The words to search for. Accent differences are ignored.
+            note_type: Restrict the search to one type, such as "decision" or "workstream".
+            limit: The most hits to return.
+
+        Returns:
+            The hits, most relevant first, each with its id, type, title, path and a snippet.
+        """
+        return perform(lambda: service.find_notes(query, note_type, limit))
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def read_note(note_id: str) -> dict[str, Any]:
+        """Read one note by its id.
+
+        Args:
+            note_id: The id of the note, which is its file name without ".md".
+
+        Returns:
+            The note's frontmatter, body, the ids it links to and its format problems.
+        """
+        return perform(lambda: service.read_note(note_id))
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def get_links(note_id: str) -> dict[str, Any]:
+        """List the links of a note in both directions.
+
+        Args:
+            note_id: The id of the note.
+
+        Returns:
+            `outgoing`: the notes it points to, marking those that do not exist.
+            `incoming`: the notes that point to it.
+        """
+        return perform(lambda: service.get_links(note_id))
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def get_timeline(
+        date_from: str | None = None,
+        date_to: str | None = None,
+        about: str | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Return what happened in a period, from the daily notes.
+
+        Args:
+            date_from: First day, as YYYY-MM-DD. Default: six days before the last day.
+            date_to: Last day, as YYYY-MM-DD. Default: today in the base's timezone.
+            about: Keep only the entries that link to this note id.
+            limit: The most entries to return.
+
+        Returns:
+            The days in the period, each with its timed entries, their text and their links.
+        """
+        return perform(lambda: service.get_timeline(date_from, date_to, about, limit))
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def lint() -> dict[str, Any]:
+        """Check the whole base against its rules. Nothing is changed.
+
+        Returns:
+            Every problem found, in path order, and a count of problems by code.
+        """
+        return perform(service.lint)
+
+    @mcp.tool(annotations=_APPEND_ONLY)
+    def append_entry(
+        target: str,
+        text: str,
+        source: str | None = None,
+        day: str | None = None,
+    ) -> dict[str, Any]:
+        """Append a dated entry to a note, or to the daily timeline.
+
+        This is the way to add to a note that another agent wrote. Every role may use it.
+        The entry carries the time and the id of the agent making the call.
+
+        Args:
+            target: The id of the note to append to, or "timeline" for the daily note.
+            text: The entry, in Markdown. Links must point to existing notes.
+            source: Who informed the fact, or how it was checked.
+            day: The date of the daily note, as YYYY-MM-DD. Only with "timeline".
+                Default: today.
+
+        Returns:
+            The path of the file written, the entry as written and the git commit, if any.
+        """
+        return perform(lambda: service.append_entry(identity.current(), target, text, source, day))
+
+    @mcp.tool(annotations=_DESTRUCTIVE)
+    def write_note(
+        note_id: str,
+        note_type: str,
+        body: str,
+        aliases: list[str] | None = None,
+        fields: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Create or replace a whole note. The note is stored in the folder of its type.
+
+        Replace a note only if you created it or you are the curator. To add to another
+        agent's note, use `append_entry`.
+
+        Args:
+            note_id: The id of the note: lowercase letters, digits and hyphens.
+            note_type: One of the base's types, such as "person", "org", "project", "tool",
+                "fact", "decision", "procedure", "preference", "workstream", "case",
+                "timeline-daily", "timeline-monthly" or "comms". A task is created with
+                `create_task`, not with this tool.
+            body: The Markdown of the note, without frontmatter. It must start with a
+                level-one heading that is followed by a definition.
+            aliases: Other names by which the note is known.
+            fields: Extra frontmatter, such as {"status": "active"} for a workstream or
+                {"verified": "2026-01-31"} for a fact.
+
+        Returns:
+            The note as written and the git commit, if any.
+        """
+        return perform(
+            lambda: service.write_note(
+                identity.current(),
+                note_id,
+                note_type,
+                body,
+                aliases or [],
+                fields or {},
+            )
+        )
+
+    @mcp.tool(annotations=_DESTRUCTIVE)
+    def set_handoff(content: str) -> dict[str, Any]:
+        """Write the session handoff: what the next session needs to continue the work.
+
+        Hold in it only what is not yet in a note. Call it before a session ends.
+
+        Args:
+            content: The handoff, in Markdown. Links must point to existing notes.
+
+        Returns:
+            The path written and the git commit, if any.
+        """
+        return perform(lambda: service.set_handoff(identity.current(), content))
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def list_agents() -> dict[str, Any]:
+        """List the agents that may use the base.
+
+        Returns:
+            Every agent, from the configuration and from the service, with its role and,
+            for those created through the service, who created it and whether it was revoked.
+        """
+        return perform(service.list_agents)
+
+    @mcp.tool(annotations=_APPEND_ONLY)
+    def create_agent(agent_id: str, role: str) -> dict[str, Any]:
+        """Admit a new agent and return its token, once.
+
+        You may give the new agent only a role lower than your own: a collaborator
+        creates no one, a curator creates collaborators, and the owner also creates
+        curators. The owner role is granted only by the configuration. The token is
+        returned now and never again. Hand it to the new agent through a secure channel
+        and keep it out of every note.
+
+        Args:
+            agent_id: Id of the new agent: 2 to 64 lowercase letters, digits or hyphens.
+            role: "curator" or "collaborator".
+
+        Returns:
+            The new agent's record and its token.
+        """
+        return perform(lambda: service.create_agent(identity.current(), agent_id, role))
+
+    # -- Tasks -------------------------------------------------------------------
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def list_tasks(
+        status: str | None = None, assignee: str | None = None, workstream: str | None = None
+    ) -> dict[str, Any]:
+        """List the tasks of the base with their status and who holds them.
+
+        Call it to see what to work on, or to see what a workstream still has open.
+        By default only the tasks that are not finished are returned.
+
+        Args:
+            status: One status or several separated by commas: "open", "doing", "blocked",
+                "done", "dropped". "all" returns every task.
+            assignee: Keep only the tasks assigned to this agent id.
+            workstream: Keep only the tasks of this workstream id.
+
+        Returns:
+            The tasks, most recently changed first, each with its status, assignee, workstream
+            and dates, and the workstreams they refer to. Read the text of a task with
+            `read_note`.
+        """
+        return perform(lambda: service.list_tasks(status, assignee, workstream))
+
+    @mcp.tool(annotations=_APPEND_ONLY)
+    def create_task(
+        task_id: str,
+        title: str,
+        body: str = "",
+        done_when: str | None = None,
+        workstream: str | None = None,
+        assignee: str | None = None,
+        due: str | None = None,
+    ) -> dict[str, Any]:
+        """Create a task. Every role may create one. The task starts as "open".
+
+        Use it for work that takes more than one step, so that other agents can see it
+        and pick it up.
+
+        Args:
+            task_id: The id of the task: lowercase letters, digits and hyphens.
+            title: What must be done, in one line. It becomes the heading of the note.
+            body: What the task is, for whom and why, in Markdown. Links must point to
+                existing notes.
+            done_when: How one tells that the task is finished.
+            workstream: The id of the workstream the task belongs to, when there is one.
+            assignee: The id of the agent that is to act on the task. Default: nobody, and
+                the first agent to take it claims it.
+            due: The due date, as YYYY-MM-DD.
+
+        Returns:
+            The task as written and the git commit, if any.
+        """
+        return perform(
+            lambda: service.create_task(
+                identity.current(),
+                task_id,
+                title,
+                body,
+                done_when=done_when,
+                workstream=workstream,
+                assignee=assignee,
+                due=due,
+            )
+        )
+
+    @mcp.tool(annotations=_APPEND_ONLY)
+    def update_task(
+        task_id: str,
+        status: str | None = None,
+        assignee: str | None = None,
+        due: str | None = None,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        """Change the status, the assignee or the due date of a task, or add a note to it.
+
+        Only the agent holding the task, the owner and the curator may change it. Taking a
+        task that nobody holds only needs status "doing". Mark a task "blocked", "done" or
+        "dropped" only together with a note that says why. Every change is written on the
+        task as a dated entry.
+
+        Args:
+            task_id: The id of the task.
+            status: "open", "doing", "blocked", "done" or "dropped".
+            assignee: The id of the agent that is to act on the task next. An empty text
+                assigns it to nobody. To hand a task over with an explanation, use
+                `handoff_task`.
+            due: The due date, as YYYY-MM-DD. An empty text removes it.
+            note: Why the task changed. Required to mark a task blocked, done or dropped.
+
+        Returns:
+            The task as written, the dated entry added to it and the git commit, if any.
+        """
+        return perform(
+            lambda: service.update_task(identity.current(), task_id, status, assignee, due, note)
+        )
+
+    @mcp.tool(annotations=_APPEND_ONLY)
+    def handoff_task(
+        task_id: str, to: str, done: str, next: str, blocked: str | None = None
+    ) -> dict[str, Any]:
+        """Hand a task over to another agent, saying where the work stands.
+
+        The next agent reads the handoff on the task before continuing. Write in it what was
+        done, what comes next and, when there is one, what blocks the task. The task becomes
+        "open" in the hands of the other agent. Only the agent holding the task, the owner
+        and the curator may hand it over.
+
+        Args:
+            task_id: The id of the task.
+            to: The id of the agent that receives the task.
+            done: What was done so far.
+            next: What comes next.
+            blocked: What blocks the task, if something does.
+
+        Returns:
+            The task as written, the handoff record and the git commit, if any.
+        """
+        return perform(
+            lambda: service.handoff_task(identity.current(), task_id, to, done, next, blocked)
+        )
+
+    # -- Backup ------------------------------------------------------------------
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def get_backup_status() -> dict[str, Any]:
+        """Tell how the copy of the base in its remote repository stands.
+
+        Returns:
+            Whether the base is on the remote ("state"), what is still waiting, and why the
+            last attempt failed, if it did. A "conflict" needs the owner: the remote and the
+            base changed the same lines.
+        """
+        return perform(backup.status if backup is not None else no_backup)
+
+    @mcp.tool(annotations=_IDEMPOTENT)
+    def sync_backup() -> dict[str, Any]:
+        """Push the base to its remote repository now and return how the backup stands.
+
+        The base is pushed on its own after each write. Ask for a sync only when the owner
+        needs the remote up to date at this moment. Only the owner and the curator may.
+
+        Returns:
+            The state of the backup after the attempt.
+        """
+
+        def run() -> dict[str, Any]:
+            agent = identity.current()
+            if backup is None:
+                raise BadRequestError(
+                    "no backup remote is configured: set HIPPOCAMPUS_BACKUP_REMOTE"
+                )
+            if agent.role not in (Role.OWNER, Role.CURATOR):
+                raise PermissionDeniedError(
+                    "only the owner and the curator may ask for a sync of the backup"
+                )
+            return backup.run_once()
+
+        return perform(run)
+
+    @mcp.tool(annotations=_DESTRUCTIVE)
+    def revoke_agent(agent_id: str) -> dict[str, Any]:
+        """Stop accepting the token of an agent created through the service.
+
+        You may revoke only a role lower than your own, and never yourself. An agent
+        declared in the configuration is removed there instead.
+
+        Args:
+            agent_id: Id of the agent to revoke.
+
+        Returns:
+            The agent's record, with the time of revocation.
+        """
+        return perform(lambda: service.revoke_agent(identity.current(), agent_id))
+
+    return mcp

@@ -1,0 +1,375 @@
+"""The REST adapter.
+
+Every operation of the service has one route under ``/v1``. The routes are
+thin: they read the arguments, ask :class:`RequestIdentity` for the agent and
+call the service. Errors raised by the service become responses with a status
+code and a JSON body:
+
+=======  =====================  ==================================================
+Status   Error code             Meaning
+=======  =====================  ==================================================
+400      ``bad_request``        An argument is missing or malformed.
+409      ``conflict``           The request conflicts with the current state, such
+                                as an agent id that already exists.
+401      ``unauthenticated``    The token is missing or unknown.
+403      ``permission_denied``  The agent's role does not allow the operation.
+404      ``not_found``          No note has the requested id.
+422      ``invalid_content``    The write breaks a rule; ``details`` lists how.
+500      ``storage_error``      The base or git could not be used.
+=======  =====================  ==================================================
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, FastAPI, Query, Request
+from fastapi.responses import JSONResponse
+
+from .. import __version__
+from ..backup import BackupSync, no_backup
+from ..domain.errors import (
+    AuthenticationError,
+    BadRequestError,
+    ConflictError,
+    HippocampusError,
+    InvalidContentError,
+    NotFoundError,
+    PermissionDeniedError,
+    StorageError,
+)
+from ..domain.identity import Role
+from ..service import BrainService
+from .identity import RequestIdentity
+from .schemas import (
+    AgentCreatedResponse,
+    AgentCreateRequest,
+    AgentListResponse,
+    AgentRevokedResponse,
+    BackupStatus,
+    ContextResponse,
+    EntryRequest,
+    EntryResponse,
+    HandoffRequest,
+    HandoffResponse,
+    LinksResponse,
+    LintResponse,
+    NoteWriteRequest,
+    SearchResponse,
+    TaskCreateRequest,
+    TaskHandoffRequest,
+    TaskHandoffResponse,
+    TaskListResponse,
+    TaskResponse,
+    TaskUpdateRequest,
+    TaskUpdateResponse,
+    TimelineResponse,
+    WriteNoteResponse,
+)
+
+#: Path prefix of every operation.
+API_PREFIX = "/v1"
+
+_STATUS_FOR: dict[type[HippocampusError], int] = {
+    BadRequestError: 400,
+    AuthenticationError: 401,
+    PermissionDeniedError: 403,
+    NotFoundError: 404,
+    InvalidContentError: 422,
+    ConflictError: 409,
+    StorageError: 500,
+}
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    """Turn the service's errors into HTTP responses."""
+
+    @app.exception_handler(HippocampusError)
+    async def handle_error(request: Request, exc: HippocampusError) -> JSONResponse:
+        status = _STATUS_FOR.get(type(exc), 500)
+        return JSONResponse(status_code=status, content=exc.to_dict())
+
+
+def register_routes(
+    app: FastAPI,
+    service: BrainService,
+    identity: RequestIdentity,
+    backup: BackupSync | None = None,
+) -> None:
+    """Add the routes of every operation to ``app``.
+
+    ``identity`` supplies the agent on whose behalf a request runs, and
+    ``backup`` is the sync to the remote repository, when one is configured. The
+    handlers are synchronous on purpose: they run in a worker thread, so that
+    the event loop keeps serving other requests while files are read or git runs.
+    """
+    router = APIRouter(prefix=API_PREFIX, tags=["memory"])
+
+    @app.get("/health", tags=["service"], summary="Tell whether the service is running.")
+    def health() -> dict[str, Any]:
+        """Answer without a token. It reports the version, how many notes the base holds and
+        whether its backup is keeping up."""
+        return {
+            "status": "ok",
+            "version": __version__,
+            "notes": service.stats()["notes"],
+            "backup": backup.status()["state"] if backup is not None else no_backup()["state"],
+        }
+
+    @router.get(
+        "/context",
+        response_model=ContextResponse,
+        summary="Return what to read before working on a task.",
+    )
+    def get_context(task: str | None = None, include_guide: bool = False) -> dict[str, Any]:
+        """Return the configuration, the short rules, the index, the handoff, the active
+        workstreams and the open tasks of the caller. With ``task``, the task or the workstream
+        it names comes in full."""
+        return service.get_context(task, include_guide, agent=identity.current())
+
+    @router.get(
+        "/notes/search",
+        response_model=SearchResponse,
+        summary="Search the base by words.",
+    )
+    def find_notes(
+        q: str = Query(min_length=1, description="The words to search for."),
+        note_type: str | None = Query(
+            default=None, alias="type", description="Restrict to a type."
+        ),
+        limit: int = Query(default=20, ge=1, description="Most hits to return."),
+    ) -> dict[str, Any]:
+        """Search ids, titles, aliases and bodies. Hits are ranked by relevance."""
+        return service.find_notes(q, note_type, limit)
+
+    @router.get(
+        "/notes/{note_id}",
+        response_model=dict[str, Any],
+        summary="Read one note.",
+    )
+    def read_note(note_id: str) -> dict[str, Any]:
+        """Return the note's frontmatter, body, links and format problems."""
+        return service.read_note(note_id)
+
+    @router.get(
+        "/notes/{note_id}/links",
+        response_model=LinksResponse,
+        summary="List the links of a note in both directions.",
+    )
+    def get_links(note_id: str) -> dict[str, Any]:
+        """Return the notes the note points to and the notes that point to it."""
+        return service.get_links(note_id)
+
+    @router.get(
+        "/timeline",
+        response_model=TimelineResponse,
+        summary="Return what happened in a period.",
+    )
+    def get_timeline(
+        date_from: str | None = Query(default=None, alias="from", description="YYYY-MM-DD."),
+        date_to: str | None = Query(
+            default=None, alias="to", description="YYYY-MM-DD. Default: today."
+        ),
+        about: str | None = Query(
+            default=None, description="Keep only entries linking to this note."
+        ),
+        limit: int = Query(default=100, ge=1, description="Most entries to return."),
+    ) -> dict[str, Any]:
+        """Return the timed entries of the daily notes between the two dates, inclusive."""
+        return service.get_timeline(date_from, date_to, about, limit)
+
+    @router.get(
+        "/lint",
+        response_model=LintResponse,
+        summary="Check the whole base against the rules.",
+    )
+    def lint() -> dict[str, Any]:
+        """Report every problem found, with a count by issue code. Nothing is changed."""
+        return service.lint()
+
+    @router.post(
+        "/entries",
+        response_model=EntryResponse,
+        status_code=201,
+        summary="Append a dated entry to a note or to the daily timeline.",
+    )
+    def append_entry(payload: EntryRequest) -> dict[str, Any]:
+        """Add a dated entry, signed with the agent's id. Any role may do this on any note."""
+        return service.append_entry(
+            identity.current(), payload.target, payload.text, payload.source, payload.day
+        )
+
+    @router.put(
+        "/notes/{note_id}",
+        response_model=WriteNoteResponse,
+        summary="Create or replace a whole note.",
+    )
+    def write_note(note_id: str, payload: NoteWriteRequest) -> dict[str, Any]:
+        """Write a note in the folder of its type. Replacing a note another agent created
+        requires the curator or the owner."""
+        return service.write_note(
+            identity.current(),
+            note_id,
+            payload.type,
+            payload.body,
+            payload.aliases,
+            payload.fields,
+        )
+
+    @router.put(
+        "/handoff",
+        response_model=HandoffResponse,
+        summary="Write the session handoff.",
+    )
+    def set_handoff(payload: HandoffRequest) -> dict[str, Any]:
+        """Write what the next session needs to continue the work."""
+        return service.set_handoff(identity.current(), payload.content)
+
+    agents = APIRouter(prefix=API_PREFIX, tags=["agents"])
+
+    @agents.get(
+        "/agents",
+        response_model=AgentListResponse,
+        summary="List the agents that may use the base.",
+    )
+    def list_agents() -> dict[str, Any]:
+        """Return the agents from the configuration and those created through the
+        service, revoked ones included. No token is ever part of the answer."""
+        return service.list_agents()
+
+    @agents.post(
+        "/agents",
+        response_model=AgentCreatedResponse,
+        status_code=201,
+        summary="Admit a new agent and return its token once.",
+    )
+    def create_agent(payload: AgentCreateRequest) -> dict[str, Any]:
+        """Create an agent. The token is in the answer and is never shown again.
+
+        An agent may give the new one only a role lower than its own: a collaborator
+        may create no one, a curator may create collaborators, and the owner may also
+        create curators. The owner role is granted only by the configuration.
+        """
+        return service.create_agent(identity.current(), payload.id, payload.role)
+
+    @agents.delete(
+        "/agents/{agent_id}",
+        response_model=AgentRevokedResponse,
+        summary="Stop accepting the token of an agent.",
+    )
+    def revoke_agent(agent_id: str) -> dict[str, Any]:
+        """Revoke an agent created through the service. An agent declared in the
+        configuration is revoked by removing it from the configuration."""
+        return service.revoke_agent(identity.current(), agent_id)
+
+    tasks = APIRouter(prefix=API_PREFIX, tags=["tasks"])
+
+    @tasks.get(
+        "/tasks",
+        response_model=TaskListResponse,
+        summary="List the tasks that match the filters.",
+    )
+    def list_tasks(
+        status: str | None = Query(
+            default=None,
+            description="One status or several separated by commas. Default: the tasks that are"
+            ' not finished. "all" returns every task.',
+        ),
+        assignee: str | None = Query(default=None, description="Id of an agent."),
+        workstream: str | None = Query(default=None, description="Id of a workstream."),
+        limit: int = Query(default=500, ge=1, description="The most tasks to return."),
+    ) -> dict[str, Any]:
+        """Return the tasks with their status, assignee, workstream and dates, most recently
+        changed first. This is what a task dashboard reads."""
+        return service.list_tasks(status, assignee, workstream, limit)
+
+    @tasks.post(
+        "/tasks",
+        response_model=TaskResponse,
+        status_code=201,
+        summary="Create a task.",
+    )
+    def create_task(payload: TaskCreateRequest) -> dict[str, Any]:
+        """Create an open task. Every role may create one."""
+        return service.create_task(
+            identity.current(),
+            payload.id,
+            payload.title,
+            payload.body,
+            done_when=payload.done_when,
+            workstream=payload.workstream,
+            assignee=payload.assignee,
+            due=payload.due,
+        )
+
+    @tasks.patch(
+        "/tasks/{task_id}",
+        response_model=TaskUpdateResponse,
+        summary="Change the status, the assignee or the due date of a task, or add a note.",
+    )
+    def update_task(task_id: str, payload: TaskUpdateRequest) -> dict[str, Any]:
+        """Change a task. The agent a task is assigned to may change it, and so may the owner
+        and the curator. Marking a task blocked, done or dropped requires a note."""
+        return service.update_task(
+            identity.current(),
+            task_id,
+            status=payload.status,
+            assignee=payload.assignee,
+            due=payload.due,
+            note=payload.note,
+        )
+
+    @tasks.post(
+        "/tasks/{task_id}/handoff",
+        response_model=TaskHandoffResponse,
+        status_code=201,
+        summary="Hand a task over to another agent.",
+    )
+    def handoff_task(task_id: str, payload: TaskHandoffRequest) -> dict[str, Any]:
+        """Write what was done, what comes next and what blocks the task on the task itself,
+        and make the other agent its assignee."""
+        return service.handoff_task(
+            identity.current(),
+            task_id,
+            payload.to,
+            payload.done,
+            payload.next,
+            payload.blocked,
+        )
+
+    remote = APIRouter(prefix=API_PREFIX, tags=["backup"])
+
+    @remote.get(
+        "/backup",
+        response_model=BackupStatus,
+        summary="Tell how the copy of the base in its remote repository stands.",
+    )
+    def get_backup() -> dict[str, Any]:
+        """Return whether the base is on the remote, what is still waiting and why the last
+        attempt failed, if it did."""
+        return backup.status() if backup is not None else no_backup()
+
+    @remote.post(
+        "/backup/sync",
+        response_model=BackupStatus,
+        summary="Push the base to its remote repository now.",
+    )
+    def sync_backup() -> dict[str, Any]:
+        """Sync now, in this request, and return how the backup stands. The owner and the
+        curator may ask for it; otherwise the base is pushed on its own after each write."""
+        agent = identity.current()
+        if backup is None:
+            raise BadRequestError(
+                "no backup remote is configured: set HIPPOCAMPUS_BACKUP_REMOTE to the address of"
+                " the remote repository"
+            )
+        if agent.role not in (Role.OWNER, Role.CURATOR):
+            raise PermissionDeniedError(
+                "only the owner and the curator may ask for a sync of the backup"
+            )
+        return backup.run_once()
+
+    app.include_router(agents)
+    app.include_router(tasks)
+    app.include_router(remote)
+    app.include_router(router)

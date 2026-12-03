@@ -1,0 +1,519 @@
+# Hippocampus Memory — the access service
+
+A base is a folder of Markdown notes that serves as the long-term memory of its
+owner. Any agent that can read files can work on it directly, following the
+guide in [`AGENTS.md`](../AGENTS.md). This service adds a second way in, for
+agents that have no access to the folder: it exposes the same operations over
+**REST** and over **MCP**, from one process, and it keeps a copy of the base in
+a remote repository such as a private one on GitHub.
+
+```text
+  agent with access to the folder  ──▶ files and the guide
+                                          │
+  agents elsewhere (with a token) ─┬─▶ REST  /v1/...  ─┐
+                                   └─▶ MCP   /mcp    ─┤
+                                                      ▼
+                                     service (memory, tasks, agents)
+                                                      │
+                                     rules: identity, roles, validation
+                                                      │
+                    ┌─────────────────────────────────┼─────────────────────┐
+                    ▼                                 ▼                     ▼
+              Markdown files                     git history          search index
+          (the base: source of truth)       (one commit per write)  (derived, rebuildable)
+                    │
+                    └── pushed on its own ──▶ remote repository (GitHub)
+```
+
+## Why a service
+
+- **One write path.** With many agents, two ways of writing at once (files from
+  one side, an API from the other) end up overwriting each other. Here every
+  write goes through the same door, and writes are serialized.
+- **Rules enforced by code.** The guide's rules are checked on every write: the
+  `id` must be the file name, links must resolve, the required frontmatter must
+  be present, and content that looks like a credential is refused.
+- **A trustworthy author.** The author of a note comes from the token that
+  carried the request, never from what a model says about itself. Each write
+  becomes one git commit under that name.
+- **Small reads for any agent.** One call returns what the guide says to read
+  first, so an agent does not need to load the whole guide.
+- **Tasks every agent and every dashboard can rely on.** A task is a note whose
+  status and assignee change only through the service, so they always mean what
+  they say. Agents hand tasks to one another on the task itself, and a dashboard
+  reads one endpoint.
+- **A backup that needs no attention.** The base is pushed to a remote
+  repository after each write, and edits made by hand are pushed too.
+
+The files remain the source of truth. The search index can be deleted and
+rebuilt at any time, and the base can still be read by hand.
+
+## Quick start
+
+Requirements: Python 3.11 or later, and `git` if the base is versioned.
+
+```console
+$ pip install -e "./server[dev]"
+$ hippocampus init ~/brain              # create the structure of a new base
+$ cp AGENTS.md ~/brain/                 # every base carries the guide
+$ hippocampus token                     # print a token for an agent
+```
+
+Declare the first agents in a file outside the base, for example `~/brain-agents.yml`:
+
+```yaml
+- agent: guilherme
+  role: owner
+  token: <the token printed by hippocampus token>
+- agent: atlas
+  role: curator
+  token: <another token>
+```
+
+Fill in `~/brain/index.md`, then start the service:
+
+```console
+$ HIPPOCAMPUS_BASE=~/brain HIPPOCAMPUS_AGENTS_FILE=~/brain-agents.yml hippocampus serve
+INFO:     Uvicorn running on http://127.0.0.1:8000
+```
+
+Read and write over REST:
+
+```console
+$ export T=<owner token>
+$ curl -s -H "Authorization: Bearer $T" localhost:8000/v1/context | head
+$ curl -s -X PUT -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
+    localhost:8000/v1/notes/acme \
+    -d '{"type": "org", "body": "# Acme\n\nA client.", "aliases": ["Acme Corp"]}'
+$ curl -s -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
+    localhost:8000/v1/entries -d '{"target": "acme", "text": "Called to renew.", "source": "phone"}'
+```
+
+Connect an MCP client to `http://127.0.0.1:8000/mcp` with the header
+`Authorization: Bearer <token>`. For example, with Claude Code:
+
+```console
+$ claude mcp add --transport http hippocampus http://127.0.0.1:8000/mcp \
+    --header "Authorization: Bearer <token>"
+```
+
+The interactive documentation of the REST API is at `/docs`.
+
+## The loop an agent follows
+
+The context operation sends every agent the same short rules, written as a loop,
+and the MCP server states the same loop in its instructions. An agent that works
+for hours, over many sessions, starts every session from these six steps:
+
+1. **Orient.** `get_context` returns the configuration of the base, the rules,
+   the session handoff, the active workstreams and the tasks assigned to the
+   caller. With a task, the task or the workstream it names comes in full.
+2. **Plan.** `list_tasks` shows what is open and who holds it. Before work that
+   takes more than one step, the agent takes a task or creates one.
+3. **Read** what is needed with `read_note`, `get_links`, `get_timeline` and
+   `find_notes`, searching before asking the owner anything.
+4. **Act.** The work itself happens outside the base.
+5. **Record as things happen**, not at the end: a dated entry for each fact, a
+   note for each new decision, preference or procedure, and the task for its
+   own state.
+6. **Close the loop.** A task is marked done only with a note saying what was
+   done. When another agent continues it, it is handed over with what was done,
+   what comes next and what blocks it. The session handoff is written before
+   the session ends.
+
+A write that breaks a rule is rejected with every problem listed, so that it can
+be fixed in one go.
+
+## Configuration
+
+Every setting is an environment variable.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HIPPOCAMPUS_BASE` | current folder | Folder of the base to serve. |
+| `HIPPOCAMPUS_DATA_DIR` | `.hippocampus` in the base | Folder for derived files, such as the search index. |
+| `HIPPOCAMPUS_AGENTS_FILE` | none | JSON or YAML file declaring the agents. |
+| `HIPPOCAMPUS_AGENTS` | none | The same declaration, as JSON text. The file wins when both are set. |
+| `HIPPOCAMPUS_AGENTS_STORE` | `agents.json` in the data folder | File holding the agents created through the service. |
+| `HIPPOCAMPUS_REQUIRE_AUTH` | `true` | `false` turns authentication off, and every request is then treated as made by the owner. For a local, single-user machine only. |
+| `HIPPOCAMPUS_GIT` | `auto` | `auto` commits when the base is inside a git repository, `on` requires one, and `off` never commits. |
+| `HIPPOCAMPUS_BACKUP_REMOTE` | none | Address of the remote repository that receives a copy of the base. Unset means no backup. |
+| `HIPPOCAMPUS_BACKUP_TOKEN` | none | Token used to reach that repository over http or https. |
+| `HIPPOCAMPUS_BACKUP_BRANCH` | branch checked out | Branch of the remote that receives the base. |
+| `HIPPOCAMPUS_BACKUP_DELAY` | `15` | Seconds to wait after a write before pushing. |
+| `HIPPOCAMPUS_BACKUP_RETRY` | `300` | Seconds to wait before trying again after a failed attempt. |
+| `HIPPOCAMPUS_HOST` | `127.0.0.1` | Address to listen on. |
+| `HIPPOCAMPUS_PORT` | `8000` | Port to listen on. |
+| `HIPPOCAMPUS_LOG_LEVEL` | `info` | Log level. |
+
+The service refuses to start when authentication is required and no agent is
+declared, so it never comes up in an unintended state. It also refuses a backup
+without git, an address of a remote that carries a password, and a base that is
+not the root of its own git repository.
+
+### Agents and roles
+
+An agent is an id, a role and a token of at least 16 characters. Tokens are
+stored as digests and compared in constant time.
+
+An agent is admitted in one of two ways. The first agents are declared in the
+configuration, as above. After that, an agent can admit another one through the
+service, which is how a new agent starts working without editing a file or
+restarting:
+
+```console
+$ curl -s -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
+    localhost:8000/v1/agents -d '{"id": "support-bot", "role": "collaborator"}'
+{"agent": {"id": "support-bot", "role": "collaborator", "source": "service", ...},
+ "token": "hc_..."}
+```
+
+The token is in that answer once and is never shown again: only its digest is
+kept. Hand it to the new agent through a secure channel. Over MCP, the token
+passes through the context of the agent that made the call; to keep a token out
+of every model, create the agent with the REST call above.
+
+| Action | `owner` | `curator` | `collaborator` |
+|---|---|---|---|
+| Read, search, lint | yes | yes | yes |
+| Create a note or a task | yes | yes | yes |
+| Append a dated entry to any note | yes | yes | yes |
+| Write the handoff | yes | yes | yes |
+| Replace a note created by another agent | yes | yes | no |
+| Change the type or the folder of a note | yes | yes | no |
+| Close a workstream or a case | yes | yes | no |
+| Admit an agent | curators and collaborators | collaborators | no one |
+| Revoke an agent | curators and collaborators | collaborators | no one |
+| Ask for a sync of the backup | yes | yes | no |
+
+A task follows a rule of its own: the agent it is assigned to may change it and
+finish it, whoever that agent is, and so may the owner and the curator. A task
+assigned to nobody may be changed by anyone, and is finished only by the owner
+or the curator.
+
+The roles follow the guide: the owner decides, the curator keeps the base
+accurate on the owner's behalf, and a collaborator adds to what another agent
+wrote only through a dated entry.
+
+Two rules keep the top role safe. The owner role is never granted through the
+service, only by the configuration, which only the person who owns the base can
+change. And an agent never creates another one with a role as high as its own.
+Since no owner is created through the service, none needs to be revoked through
+it: an owner is removed by changing the configuration.
+
+### Tasks
+
+A task is a note of type `task`, kept in `workstreams/tasks/`. Its `status` is
+`open`, `doing`, `blocked`, `done` or `dropped`, and its `assignee` is the id of
+the agent that is to act on it next. The status is in the frontmatter alone: a
+task changes status many times, and a file that moved each time would make the
+history harder to read.
+
+```markdown
+---
+id: sign-contract
+type: task
+status: doing
+aliases: []
+author: guilherme
+assignee: support-bot
+workstream: renewal
+opened: 2026-12-03
+updated: 2026-12-03 14:05
+---
+# Sign the contract
+
+For [[acme]], after the review of the price.
+
+**Done when:** Acme confirms the signed copy in writing.
+
+- 2026-12-03 14:05 status: open → doing; assignee: nobody → support-bot (support-bot)
+- 2026-12-03 15:10 handoff: support-bot → guilherme (support-bot)
+  - Done: The draft is written.
+  - Next: Review the draft.
+  - Blocked: Waiting for the price list.
+```
+
+The rules of a task:
+
+- Every role may create one. A new task is `open` and assigned to nobody.
+- The agent a task is assigned to may change it, and so may the owner and the
+  curator. Taking a task that nobody holds only needs `status="doing"`: it is
+  then assigned to the caller.
+- A task is marked `blocked`, `done` or `dropped` only together with a note that
+  says why. Only its assignee, the owner or the curator may finish it.
+- Every change is a dated entry on the task, signed by the agent that made it.
+  The task keeps the whole history of who did what with it.
+- The status, the assignee and the dates of a task change only through the task
+  operations. `write_note` can replace the text of a task, and keeps its state.
+- The assignee is always an agent that may use the base, so a dashboard never
+  shows a name that does not exist.
+
+`handoff_task` hands a task to another agent. It writes on the task what was
+done, what comes next and what blocks it, and makes the other agent the
+assignee. The next agent finds the task in its own context, with that handoff.
+This is the handover between agents; `set_handoff` remains the handover of a
+whole session.
+
+A dashboard reads `GET /v1/tasks`. By default it returns the tasks that are not
+finished, most recently changed first, each with its status, assignee,
+workstream and dates. Filters:
+
+| Question | Call |
+|---|---|
+| What is open? | `GET /v1/tasks` |
+| What does one agent have to do? | `GET /v1/tasks?assignee=atlas` |
+| What does one workstream still hold? | `GET /v1/tasks?workstream=renewal` |
+| What was finished? | `GET /v1/tasks?status=done` |
+| Everything, for a history view | `GET /v1/tasks?status=all` |
+
+`GET /v1/context` gives the active workstreams, each with how many unfinished
+tasks it holds, and the unfinished tasks assigned to the caller.
+
+### Types the base adds
+
+The guide's types cover most bases. A base that needs another one, such as
+`client` or `meeting`, declares it in a file `types.yml` at its root, and the
+service accepts notes of that type from then on, without a change in the code:
+
+```yaml
+- type: client
+  folder: entities/clients
+  max_bytes: 2048
+- type: meeting
+  folder: timeline/meetings
+  required: [date]
+  references: [project]
+```
+
+A type declared there with the name of a type of the guide replaces it, which is
+how a base moves a type to another folder. `hippocampus init` writes the file
+with a commented example.
+
+## Operations
+
+The operations are the same over REST and over MCP.
+
+| To do this | REST | MCP tool | Who may |
+|---|---|---|---|
+| Get what to read first | `GET /v1/context?task=` | `get_context` | everyone |
+| Search by words | `GET /v1/notes/search?q=` | `find_notes` | everyone |
+| Read a note | `GET /v1/notes/{id}` | `read_note` | everyone |
+| Follow links in both directions | `GET /v1/notes/{id}/links` | `get_links` | everyone |
+| Read a period of the timeline | `GET /v1/timeline` | `get_timeline` | everyone |
+| Check the whole base | `GET /v1/lint` | `lint` | everyone |
+| Append a dated entry | `POST /v1/entries` | `append_entry` | everyone |
+| Create or replace a note | `PUT /v1/notes/{id}` | `write_note` | see the roles table |
+| Write the session handoff | `PUT /v1/handoff` | `set_handoff` | everyone |
+| List tasks | `GET /v1/tasks` | `list_tasks` | everyone |
+| Create a task | `POST /v1/tasks` | `create_task` | everyone |
+| Change a task | `PATCH /v1/tasks/{id}` | `update_task` | the task's assignee, the owner, the curator |
+| Hand a task to another agent | `POST /v1/tasks/{id}/handoff` | `handoff_task` | the task's assignee, the owner, the curator |
+| List the agents | `GET /v1/agents` | `list_agents` | everyone |
+| Admit an agent | `POST /v1/agents` | `create_agent` | see the roles table |
+| Revoke an agent | `DELETE /v1/agents/{id}` | `revoke_agent` | see the roles table |
+| Tell how the backup stands | `GET /v1/backup` | `get_backup_status` | everyone |
+| Push the base to its remote now | `POST /v1/backup/sync` | `sync_backup` | the owner, the curator |
+
+`GET /health` answers without a token and reports the version, the number of
+notes and the state of the backup.
+
+### What a write must satisfy
+
+- The `id` uses lowercase letters, digits and hyphens, and is the file name.
+- The note type decides the folder: a `workstream` goes to
+  `workstreams/<status>/`, a `decision` to `knowledge/decisions/`, and so on.
+- The body starts with a level-one heading.
+- The frontmatter required by the type is present: `status` for a workstream, a
+  case or a task, `channel` and `date` for a conversation.
+- Every `[[id]]` link points to an existing note. So does every id listed in
+  `supersedes`, in `contradicts`, and in the reference fields of the type, such
+  as the `workstream` of a task.
+- No content looks like a credential. A token issued by the service starts with
+  `hc_` and is refused anywhere in a base.
+
+A rejected write lists every problem found, with its line, so that it can be
+fixed in one go. The fields `id`, `type`, `aliases` and `author` are set by the
+service: the author is the agent that created the note, and replacing a note
+keeps it.
+
+A dated entry appended to a note carries the time, the author and the source:
+
+```markdown
+- 2026-12-03 14:05 Deployed version 1.2 (atlas; observed: health check)
+```
+
+Times are written in the timezone declared in `index.md`.
+
+### Errors
+
+| Status | Code | Meaning |
+|---|---|---|
+| 400 | `bad_request` | An argument is missing or malformed. |
+| 401 | `unauthenticated` | The token is missing or unknown. |
+| 403 | `permission_denied` | The agent's role does not allow the operation. |
+| 404 | `not_found` | No note has the requested id. |
+| 409 | `conflict` | The request conflicts with the current state, such as an id that already exists. |
+| 422 | `invalid_content` | The write breaks a rule; `details` lists every problem. |
+| 500 | `storage_error` | The base or git could not be used. |
+
+Over MCP the same error becomes a tool error whose message starts with the code.
+
+## Backup on GitHub
+
+The base can be kept in a private repository on GitHub, and stay there current
+on its own. The service already commits every write; the backup sends those
+commits to the remote a short time after the last write, and tries again by
+itself when the remote cannot be reached.
+
+Create an empty private repository, then connect the base to it:
+
+```console
+$ export HIPPOCAMPUS_BACKUP_TOKEN=<a fine-grained token with read and write access to that repository>
+$ hippocampus backup connect guilhermegiorgi/brain --base ~/brain
+state: synced
+```
+
+`connect` creates a git repository in the base when there is none, records the
+base as it is, sets the remote and pushes. From then on, set two variables
+wherever the service runs and the backup follows each write:
+
+```console
+$ HIPPOCAMPUS_BACKUP_REMOTE=https://github.com/guilhermegiorgi/brain.git \
+  HIPPOCAMPUS_BACKUP_TOKEN=<the token> hippocampus serve
+```
+
+What the backup does, and what it never does:
+
+- **It pushes every commit**, and commits first the changes made by hand in the
+  files, since the files are the source of truth and anyone may correct them.
+- **It merges what the remote has** that the base lacks, so a note corrected on
+  GitHub or on another machine comes back. History is never rewritten.
+- **It never settles a conflict by itself.** When the remote and the base
+  changed the same lines, the merge is abandoned, nothing is pushed and the
+  state becomes `conflict`. Only a person can decide which version prevails;
+  the backup keeps trying, and goes on once the conflict is resolved.
+- **It never forces a push.** A remote that refuses a push is merged first.
+- **The token never enters the base or the repository.** It is passed to git
+  through the environment of the git process, as a header limited to the host
+  of the remote.
+
+The base has to be the root of its own git repository, so that the remote holds
+the base and nothing else. The address of the remote must not carry a user name
+or a password: give the token in `HIPPOCAMPUS_BACKUP_TOKEN` instead. An address
+of another kind, such as `ssh`, uses the keys of the machine.
+
+To see how the backup stands:
+
+```console
+$ hippocampus backup status
+state: synced
+remote: https://github.com/guilhermegiorgi/brain.git
+branch: main
+commits not on the remote: 0
+last push: 2026-12-03T18:20:41+00:00
+```
+
+| State | Meaning |
+|---|---|
+| `off` | No remote is configured. |
+| `idle` | The base is on the remote and nothing new was written. |
+| `pending` | Commits are waiting to be pushed. |
+| `syncing` | An attempt is running. |
+| `synced` | Everything is on the remote. |
+| `error` | The last attempt failed, for example because the remote could not be reached. The message says why; the next attempt comes after `HIPPOCAMPUS_BACKUP_RETRY` seconds. |
+| `conflict` | The remote and the base changed the same lines, and a person has to decide. |
+
+`GET /v1/backup` returns the same over REST, and `/health` reports the state.
+
+One file is not in git and belongs in a separate backup:
+`.hippocampus/agents.json`, which holds the agents created through the service.
+Without it, those agents lose access and have to be created again. The rest of
+that folder is the search index, which is rebuilt at any time.
+
+## Deploying on a server
+
+A `Dockerfile` is included. The base, the agents file and the file of created
+agents stay outside the image, in one folder of the host that is mounted into
+the container:
+
+```console
+$ docker build -t hippocampus-memory server
+$ mkdir -p /srv/hippocampus/base
+$ cp agents.yml /srv/hippocampus/agents.yml
+$ docker run -d --name hippocampus -p 8000:8000 \
+    -v /srv/hippocampus:/data \
+    hippocampus-memory
+```
+
+Inside the container the base is `/data/base`, the agents file is
+`/data/agents.yml`, and the agents created through the service are kept in
+`/data/agents.json`. Five things to keep in mind:
+
+- The container runs as user id 1000, so that the files the service creates in
+  the base belong to that user instead of root. The mounted folder has to belong
+  to that user. For another owner, start the container with `--user <uid>:<gid>`.
+- Put the service behind a reverse proxy that provides HTTPS, because the token
+  travels in every request.
+- Run a single worker process. Writes are serialized inside one process, and so
+  is the search index.
+- Add `.hippocampus/` to the `.gitignore` of the base, so that the search index
+  never enters git. `hippocampus init` does this for a new base.
+- To keep a copy of the base on GitHub, give the container
+  `HIPPOCAMPUS_BACKUP_REMOTE` and `HIPPOCAMPUS_BACKUP_TOKEN`, for example
+  through an environment file that is not committed. The base at `/data/base`
+  must then be a git repository of its own:
+  `docker exec hippocampus hippocampus backup connect OWNER/REPOSITORY`.
+
+## How the code is organized
+
+Each layer depends only on the layers below it.
+
+| Module | Responsibility |
+|---|---|
+| `domain/` | The note format (`notes.py`), the `[[id]]` link syntax (`links.py`), the folder layout and the types of note (`layout.py`), daily entries (`entries.py`), time (`timeutil.py`), agents and their roles (`identity.py`) and the error types (`errors.py`). |
+| `storage/` | The base on disk, with atomic writes (`base.py`), git as history (`git.py`), git remotes (`remote.py`), the agents created through the service (`agents.py`) and the derived search index (`search.py`). |
+| `rules/` | The guide as code: credential detection (`secrets.py`), agents, roles and permissions (`auth.py`), the rules of tasks (`tasks.py`), validation of a write (`validation.py`), checking a whole base (`lint.py`) and the loop and rules sent to agents (`digest.py`). |
+| `service/` | The operations, in groups built on shared parts (`base.py`): memory (`memory.py`), tasks (`tasks.py`) and agents (`agents.py`). They know nothing about HTTP or MCP, so they can be embedded in another program. |
+| `backup.py` | The sync that pushes the base to its remote on its own, and reports how it stands. |
+| `config.py`, `composition.py`, `bootstrap.py` | Settings from the environment, putting the pieces together, and creating a new base. |
+| `api/` | The adapters: REST (`http.py`), MCP (`mcp.py`), authentication and the identity of the caller (`identity.py`), the JSON shapes (`schemas.py`) and the application factory (`app.py`). |
+| `cli.py` | The command line: `init`, `token`, `lint`, `reindex`, `serve` and `backup`. |
+
+To add a note type to a base, declare it in the base's `types.yml`. To add one
+to the guide itself, register a `TypeSpec` on the layout: the folder, the
+required fields and the reference size of the type are declared in that one
+place. To add an operation, write it in the group of the service it belongs to,
+expose it in `api/http.py` and in `api/mcp.py`, and add its name to the tests
+that list the routes and the tools.
+
+## Developing
+
+```console
+$ cd server
+$ uv venv .venv && uv pip install -e ".[dev]"
+$ pytest                   # the test suite
+$ ruff check src tests     # lint
+$ ruff format src tests    # formatting
+$ mypy src                 # types
+```
+
+Every test gets a fresh base in a temporary folder, inside its own git
+repository, and a fixed clock. The tests of the backup push to a bare repository
+in that temporary folder, and one of them starts an HTTP server to check what
+git sends to a remote.
+
+## Not in this version
+
+- Deleting, merging or renaming a note through the service. The guide asks for
+  these to be deliberate, so they are left to the curator working on the files.
+- A web interface. A dashboard reads `GET /v1/tasks`; none is included.
+- Bringing in the sessions of agents and the events of a git repository on its
+  own.
+- Proposals of the curator that the owner accepts or undoes.
+- Notifying agents when something changes.
+- Search by meaning. Search is by words, with accents ignored.
+- More than one service process writing to the same base.
+
+Credential detection is a heuristic: it catches the usual shapes of tokens and
+of assignments, not every possible secret.

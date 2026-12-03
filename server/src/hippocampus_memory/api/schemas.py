@@ -1,0 +1,438 @@
+"""The JSON shapes of the REST API.
+
+Request models validate what comes in and describe it in the generated API
+documentation. Response models document what goes out; parts that vary by
+note, such as frontmatter values, are left open.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+#: Maximum size of an entry or of a handoff, in characters.
+MAX_ENTRY_CHARACTERS = 8192
+
+#: A frontmatter value: a scalar, or a list of scalars.
+FieldValue = str | int | float | bool | list[str | int | float | bool]
+
+
+class _Model(BaseModel):
+    """Base model: unknown fields are refused, so that a typo is reported."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+# -- Requests ---------------------------------------------------------------
+
+
+class EntryRequest(_Model):
+    """A dated entry to append to a note or to the daily timeline."""
+
+    target: str = Field(
+        description="Id of the note to append to, or 'timeline' for the daily note."
+    )
+    text: str = Field(
+        min_length=1, max_length=MAX_ENTRY_CHARACTERS, description="The entry, in Markdown."
+    )
+    source: str | None = Field(
+        default=None,
+        description="Who informed the fact, or how it was checked. Written after the author.",
+    )
+    day: str | None = Field(
+        default=None,
+        description="Date of the daily note, YYYY-MM-DD. Only with target 'timeline'."
+        " Defaults to today in the base's timezone.",
+    )
+
+
+class NoteWriteRequest(_Model):
+    """A whole note to create or to replace."""
+
+    type: str = Field(description="The note type, which decides the folder.")
+    body: str = Field(
+        min_length=1, description="The Markdown after the frontmatter. Must start with '# Title'."
+    )
+    aliases: list[str] = Field(
+        default_factory=list, description="Other names by which the note is known."
+    )
+    fields: dict[str, FieldValue] = Field(
+        default_factory=dict,
+        description="Extra frontmatter, such as status or verified. The fields id, type,"
+        " aliases and author are set by the service.",
+    )
+
+
+class HandoffRequest(_Model):
+    """The session handoff."""
+
+    content: str = Field(
+        min_length=1, max_length=MAX_ENTRY_CHARACTERS, description="The handoff, in Markdown."
+    )
+
+
+# -- Responses --------------------------------------------------------------
+
+
+# -- Agents -----------------------------------------------------------------
+
+
+class AgentDetails(BaseModel):
+    """An agent that may use the base. Never with a token or a digest."""
+
+    id: str
+    role: str
+    source: Literal["configuration", "service"] = Field(
+        description="Whether the agent comes from the configuration or was created"
+        " through the service."
+    )
+    created_by: str | None = Field(
+        default=None, description="The agent that created it, when it was created."
+    )
+    created_at: str | None = Field(default=None, description="When it was created.")
+    revoked_at: str | None = Field(
+        default=None, description="When its token stopped being accepted, if it did."
+    )
+
+
+class AgentCreateRequest(_Model):
+    """A new agent to admit."""
+
+    id: str = Field(
+        description="Id of the new agent: 2 to 64 lowercase letters, digits or hyphens."
+    )
+    role: str = Field(
+        description='Role of the new agent: "curator" or "collaborator". The owner role is'
+        " granted only by the configuration, and a curator may create collaborators only."
+    )
+
+
+class AgentCreatedResponse(_Model):
+    """An agent as created, with its token."""
+
+    agent: AgentDetails
+    token: str = Field(description="The token of the new agent. It is returned this once only.")
+
+
+class AgentListResponse(_Model):
+    """The agents that may use the base."""
+
+    agents: list[AgentDetails]
+
+
+class AgentRevokedResponse(_Model):
+    """An agent whose token stopped being accepted."""
+
+    agent: AgentDetails
+
+
+class SearchHit(BaseModel):
+    """One note found by a search."""
+
+    id: str
+    type: str
+    path: str
+    title: str
+    score: float = Field(description="Relevance. Lower is better; 0 when ranking is unavailable.")
+    snippet: str = Field(default="", description="Part of the body around a match.")
+
+
+class SearchResponse(BaseModel):
+    """The hits of a search."""
+
+    query: str
+    type: str | None
+    hits: list[SearchHit]
+
+
+class LinkTarget(BaseModel):
+    """A note that another note points to."""
+
+    id: str
+    exists: bool = Field(description="False when no note has this id.")
+    type: str | None = None
+    title: str | None = None
+    path: str | None = None
+
+
+class NoteSummary(BaseModel):
+    """A note reduced to what identifies it."""
+
+    id: str
+    type: str
+    title: str
+    path: str
+
+
+class AgentIdentity(BaseModel):
+    """The agent a request was made for."""
+
+    id: str
+    role: str
+
+
+class WorkstreamSummary(NoteSummary):
+    """An active workstream, with the tasks it still holds."""
+
+    open_tasks: int = Field(default=0, description="Tasks of the workstream that are not finished.")
+
+
+class TaskSummary(BaseModel):
+    """A task with the fields a dashboard reads. The text of the task is read with its id."""
+
+    id: str
+    type: Literal["task"] = "task"
+    title: str
+    path: str
+    author: str
+    status: str = Field(description="open, doing, blocked, done or dropped.")
+    assignee: str | None = Field(
+        default=None, description="The agent that is to act on the task next."
+    )
+    workstream: str | None = Field(default=None, description="Id of the workstream, if any.")
+    due: str | None = Field(default=None, description="Due date, YYYY-MM-DD.")
+    opened: str | None = Field(default=None, description="Creation date, YYYY-MM-DD.")
+    closed: str | None = Field(default=None, description="When the task was finished, if it was.")
+    updated: str | None = Field(default=None, description="Last change, 'YYYY-MM-DD HH:MM'.")
+
+
+class TaskInList(NoteSummary):
+    """A workstream referred to by the tasks of a listing."""
+
+    status: str
+
+
+class HandoffRecord(BaseModel):
+    """A task handed over from one agent to another."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    from_: str = Field(alias="from", description="The agent that handed the task over.")
+    to: str = Field(description="The agent that received it.")
+    at: str = Field(description="When, as 'YYYY-MM-DD HH:MM'.")
+    done: str
+    next: str
+    blocked: str | None = None
+
+
+class LinksResponse(BaseModel):
+    """The links of a note in both directions."""
+
+    id: str
+    outgoing: list[LinkTarget]
+    incoming: list[NoteSummary]
+
+
+class TimelineEntryOut(BaseModel):
+    """One timed entry of a daily note."""
+
+    time: str
+    end: str | None = None
+    text: str
+    links: list[str] = Field(description="Ids of the notes the entry points to.")
+
+
+class TimelineDay(BaseModel):
+    """The entries of one day."""
+
+    date: str
+    entries: list[TimelineEntryOut]
+
+
+class TimelineResponse(BaseModel):
+    """The entries of a period."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    from_: str = Field(alias="from", description="First day of the period.")
+    to: str = Field(description="Last day of the period, inclusive.")
+    about: str | None = Field(default=None, description="The note the entries were filtered by.")
+    days: list[TimelineDay]
+    count: int
+    truncated: bool = Field(description="True when more entries exist than were returned.")
+
+
+class IssueOut(BaseModel):
+    """One problem found in content or in a base."""
+
+    code: str
+    message: str
+    line: int | None = None
+    path: str | None = None
+
+
+class LintResponse(BaseModel):
+    """The result of checking a whole base."""
+
+    notes_checked: int
+    issues: list[IssueOut]
+    summary: dict[str, int] = Field(description="How many times each issue code occurs.")
+
+
+class WriteNoteResponse(_Model):
+    """The note as it was written."""
+
+    note: dict[str, Any]
+    commit: str | None = Field(default=None, description="Identifier of the git commit, if any.")
+
+
+class EntryResponse(_Model):
+    """An entry as it was written."""
+
+    path: str
+    entry: str
+    commit: str | None = None
+    author: str | None = Field(
+        default=None, description="Agent that created the daily note. Only for the timeline."
+    )
+
+
+class HandoffResponse(_Model):
+    """The handoff as it was written."""
+
+    path: str
+    commit: str | None = None
+
+
+# -- Tasks -------------------------------------------------------------------
+
+
+class TaskCreateRequest(_Model):
+    """A task to create."""
+
+    id: str = Field(description="Id of the task: lowercase letters, digits and hyphens.")
+    title: str = Field(min_length=1, max_length=300, description="What must be done, in one line.")
+    body: str = Field(default="", description="What the task is, for whom and why, in Markdown.")
+    done_when: str | None = Field(
+        default=None, description="How one tells that the task is finished."
+    )
+    workstream: str | None = Field(default=None, description="Id of the workstream, if any.")
+    assignee: str | None = Field(
+        default=None, description="Id of the agent that is to act on it. Default: nobody."
+    )
+    due: str | None = Field(default=None, description="Due date, YYYY-MM-DD.")
+
+
+class TaskUpdateRequest(_Model):
+    """A change to a task. Only the fields given are changed."""
+
+    status: str | None = Field(default=None, description="open, doing, blocked, done or dropped.")
+    assignee: str | None = Field(
+        default=None,
+        description="Id of the agent that is to act on the task next. An empty text assigns it to"
+        " nobody.",
+    )
+    due: str | None = Field(
+        default=None, description="Due date, YYYY-MM-DD. An empty text removes it."
+    )
+    note: str | None = Field(
+        default=None,
+        description="Why the task changed, written on the task as a dated entry. Required to mark"
+        " a task blocked, done or dropped.",
+    )
+
+
+class TaskHandoffRequest(_Model):
+    """The handover of a task to another agent."""
+
+    to: str = Field(description="Id of the agent that receives the task.")
+    done: str = Field(description="What was done so far.")
+    next: str = Field(description="What comes next.")
+    blocked: str | None = Field(
+        default=None, description="What blocks the task, if something does."
+    )
+
+
+class TaskResponse(_Model):
+    """A task as it was written."""
+
+    task: TaskSummary
+    commit: str | None = Field(default=None, description="Identifier of the git commit, if any.")
+
+
+class TaskUpdateResponse(TaskResponse):
+    """A task as it was changed."""
+
+    entry: str | None = Field(default=None, description="The dated entry written on the task.")
+
+
+class TaskHandoffResponse(TaskResponse):
+    """A task as it was handed over."""
+
+    handoff: HandoffRecord
+
+
+class TaskListResponse(_Model):
+    """The tasks that match the filters of a listing."""
+
+    tasks: list[TaskSummary]
+    count: int
+    truncated: bool = Field(description="True when more tasks match than were returned.")
+    workstreams: dict[str, TaskInList] = Field(
+        description="The workstreams referred to by the returned tasks."
+    )
+
+
+# -- Backup ------------------------------------------------------------------
+
+
+class BackupStatus(BaseModel):
+    """How the copy of the base in its remote repository stands."""
+
+    state: str = Field(
+        description="off, idle, pending, syncing, synced, error or conflict. A conflict means the"
+        " remote and the base changed the same lines and only a person can decide."
+    )
+    remote: str | None = Field(
+        default=None, description="Address of the remote, without credentials."
+    )
+    branch: str | None = Field(
+        default=None, description="Branch of the remote that receives the base."
+    )
+    unpushed: int = Field(description="Commits not yet on the remote.")
+    last_commit: str | None = Field(default=None, description="The last commit pushed.")
+    last_push_at: str | None = Field(default=None, description="When the last push succeeded.")
+    last_error: str | None = Field(
+        default=None, description="Why the last attempt failed, if it did."
+    )
+    attempts: int = Field(description="Attempts made since the service started.")
+
+
+class ContextResponse(_Model):
+    """What to read before working on a task."""
+
+    base: dict[str, Any] = Field(description="Configuration declared in index.md.")
+    agent: AgentIdentity | None = Field(
+        default=None, description="The agent the context was asked for."
+    )
+    rules: str = Field(description="The short rules every agent follows, as a loop of six steps.")
+    index: str | None = Field(default=None, description="The text of index.md, after its header.")
+    handoff: str | None = Field(default=None, description="The current handoff, if any.")
+    active_workstreams: list[WorkstreamSummary]
+    open_tasks: list[TaskSummary] = Field(
+        default_factory=list, description="Unfinished tasks assigned to the agent."
+    )
+    stats: dict[str, Any] = Field(description="Number of notes, in total and by type.")
+    task: dict[str, Any] | None = Field(
+        default=None,
+        description="The task or the workstream named by the request, in full, with the notes it"
+        " links to and its unfinished tasks.",
+    )
+    guide: str | None = Field(
+        default=None, description="The full text of AGENTS.md, when it was asked for."
+    )
+
+
+class ErrorBody(BaseModel):
+    """The body of an error."""
+
+    code: str = Field(description="A stable name for the kind of error.")
+    message: str
+    details: Any = Field(default=None, description="Data that helps fix the problem.")
+
+
+class ErrorResponse(_Model):
+    """An error response."""
+
+    error: ErrorBody

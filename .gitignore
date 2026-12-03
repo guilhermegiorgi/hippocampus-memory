@@ -10,3 +10,10 @@ __pycache__/
 # Sistema
 .DS_Store
 Thumbs.db
+
+# Arquivos gerados pelo serviço e pelas ferramentas de desenvolvimento
+.hippocampus/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.mypy_cache/

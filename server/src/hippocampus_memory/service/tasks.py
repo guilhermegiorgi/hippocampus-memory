@@ -1,0 +1,551 @@
+"""The operations on tasks.
+
+A task is a note of type ``task``, kept in ``workstreams/tasks/``. Its status
+is in its frontmatter alone, because a task changes status many times and a
+file that moved each time would make the history of the base harder to read.
+
+The operations give tasks a shape a dashboard can rely on. ``list_tasks`` answers
+questions such as "what is open and who holds it"; ``create_task``,
+``update_task`` and ``handoff_task`` are the only way to change the status and
+the assignee, so those two fields always mean what they say. Every change is a
+dated entry on the task, signed by the agent that made it, and the task keeps
+the whole history of who did what with it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from ..domain.errors import (
+    BadRequestError,
+    ConflictError,
+    PermissionDeniedError,
+)
+from ..domain.identity import Agent
+from ..domain.layout import (
+    FINISHED_STATUSES,
+    TASK_STATUSES,
+    UNFINISHED_STATUSES,
+    is_valid_id,
+)
+from ..domain.notes import Note
+from ..domain.timeutil import is_date, timestamp
+from ..rules import tasks as task_rules
+from ..rules.validation import validate_note, validate_text
+from ..storage.search import NoteMeta
+from .base import ServiceCore
+
+#: Statuses that end a task.
+_FINISHED = frozenset(FINISHED_STATUSES)
+
+#: Most tasks of a workstream shown in the context of a task.
+_CONTEXT_TASKS = 10
+
+#: Fields of a task that only the task operations change.
+_MANAGED_FIELDS = ("status", "assignee", "opened", "closed", "updated")
+
+_RESERVED_FIELDS = ("id", "type", "aliases", "author")
+
+
+def _field(note: Note, name: str) -> str | None:
+    """Return a frontmatter field of a note as text, or ``None`` when it is empty."""
+    value = note.frontmatter.get(name)
+    return str(value).strip() if value not in (None, "") else None
+
+
+class TaskOperations(ServiceCore):
+    """The operations that read and change tasks."""
+
+    # -- Reading ----------------------------------------------------------------
+
+    def list_tasks(
+        self,
+        status: str | None = None,
+        assignee: str | None = None,
+        workstream: str | None = None,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        """Return the tasks that match the given filters.
+
+        ``status`` is one status, several separated by commas, or ``all``. By
+        default only the tasks that are not finished are returned. ``assignee``
+        and ``workstream`` are exact ids. The tasks come with the field values a
+        dashboard shows, most recently changed first.
+        """
+        statuses = self._statuses(status)
+        cap = max(1, min(int(limit or self.limits.max_tasks), self.limits.max_tasks))
+        with self._lock:
+            self._sync()
+            metas = self.index.with_field("task", "status", statuses)
+            tasks = [self.base.load(meta.relative_path) for meta in metas]
+            if assignee:
+                tasks = [task for task in tasks if _field(task, "assignee") == assignee]
+            if workstream:
+                tasks = [task for task in tasks if _field(task, "workstream") == workstream]
+            tasks.sort(key=lambda task: task.id)
+            tasks.sort(key=lambda task: _field(task, "updated") or "", reverse=True)
+            truncated = len(tasks) > cap
+            tasks = tasks[:cap]
+            workstreams: dict[str, Any] = {}
+            for task in tasks:
+                owner = _field(task, "workstream")
+                if owner and owner not in workstreams:
+                    meta = self.index.resolve(owner)
+                    if meta is not None:
+                        workstreams[owner] = dict(
+                            self._summary(meta), status=self.base.load(meta.relative_path).status
+                        )
+            return {
+                "tasks": [self._task_dict(task) for task in tasks],
+                "count": len(tasks),
+                "truncated": truncated,
+                "workstreams": workstreams,
+            }
+
+    # -- Writing ----------------------------------------------------------------
+
+    def create_task(
+        self,
+        agent: Agent,
+        task_id: str,
+        title: str,
+        body: str = "",
+        done_when: str | None = None,
+        workstream: str | None = None,
+        assignee: str | None = None,
+        due: str | None = None,
+    ) -> dict[str, Any]:
+        """Create a task and return it. Every role may create a task.
+
+        The title is the heading of the note. ``body`` says what the task is,
+        for whom and why; ``done_when`` says how one tells it is finished.
+        ``workstream`` is the id of the workstream the task belongs to, when
+        there is one. A new task is ``open``.
+        """
+        title = " ".join((title or "").split())
+        if not title:
+            raise BadRequestError("a task needs a title")
+        if not is_valid_id(task_id):
+            raise BadRequestError(
+                f"invalid task id {task_id!r}: use lowercase letters, digits and hyphens,"
+                " start and end with a letter or a digit"
+            )
+        text = self._task_body(title, body, done_when)
+        with self._lock:
+            self._sync()
+            if self.index.resolve(task_id) is not None:
+                raise ConflictError(f"a note with the id {task_id!r} already exists")
+            workstream_id = self._check_workstream(workstream)
+            assignee_id = self._check_assignee(assignee, agent)
+            due_date = self._check_due(due)
+            now = self._now()
+            fields: dict[str, Any] = {
+                "status": "open",
+                "opened": now.date().isoformat(),
+                "updated": timestamp(now),
+            }
+            if workstream_id:
+                fields["workstream"] = workstream_id
+            if assignee_id:
+                fields["assignee"] = assignee_id
+            if due_date:
+                fields["due"] = due_date
+            self._reject(
+                validate_note(
+                    note_id=task_id,
+                    note_type="task",
+                    body=text,
+                    aliases=[],
+                    fields=fields,
+                    layout=self.base.layout,
+                    known_ids=self._known_ids(),
+                    max_bytes=self.limits.max_note_bytes,
+                )
+            )
+            result = self._write_note_file(
+                note_id=task_id,
+                note_type="task",
+                body=text,
+                aliases=[],
+                fields=fields,
+                agent=agent,
+                existing=None,
+                message=f"create_task: {task_id}",
+            )
+            return {"task": self._task_dict(result["note"]), "commit": result["commit"]}
+
+    def update_task(
+        self,
+        agent: Agent,
+        task_id: str,
+        status: str | None = None,
+        assignee: str | None = None,
+        due: str | None = None,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        """Change the status, the assignee or the due date of a task, or add a note to it.
+
+        The agent a task is assigned to may change it; so may the owner and the
+        curator. Taking a task that nobody holds needs only ``status="doing"``:
+        it is then assigned to the caller. A task is marked ``blocked``,
+        ``done`` or ``dropped`` only with a ``note`` that says why, and only its
+        assignee, the owner or the curator may finish it. ``assignee`` or
+        ``due`` given as an empty text removes the value. Every change is one
+        dated entry on the task.
+        """
+        note_text = (note or "").strip()
+        with self._lock:
+            self._sync()
+            task = self._task(task_id)
+            if not task_rules.may_change(agent, task):
+                raise PermissionDeniedError(
+                    f"a {agent.role.value} may change only a task assigned to it;"
+                    f" {task_id!r} is assigned to {task_rules.assignee_of(task)!r}"
+                )
+            now = self._now()
+            changes: list[str] = []
+            fields: dict[str, Any] = {
+                key: value for key, value in task.frontmatter.items() if key not in _RESERVED_FIELDS
+            }
+
+            new_status = task.status
+            if status is not None and status != task.status:
+                new_status = self._statuses(status)[0]
+                if new_status in _FINISHED and not task_rules.may_finish(agent, task):
+                    raise PermissionDeniedError(
+                        f"a {agent.role.value} may mark as finished only a task assigned to it;"
+                        f" {task_id!r} is assigned to {task_rules.assignee_of(task)!r}"
+                    )
+                if new_status in task_rules.NOTE_REQUIRED_STATUSES and not note_text:
+                    raise BadRequestError(
+                        f"a task is not marked {new_status!r} without a note saying why;"
+                        " give one as the note"
+                    )
+                changes.append(f"status: {task.status} → {new_status}")
+            fields["status"] = new_status
+            fields["closed"] = now.date().isoformat() if new_status in _FINISHED else None
+
+            new_assignee = task_rules.assignee_of(task)
+            if assignee is not None:
+                new_assignee = self._check_assignee(assignee, agent)
+                if new_assignee != task_rules.assignee_of(task):
+                    changes.append(
+                        f"assignee: {task_rules.assignee_of(task) or 'nobody'}"
+                        f" → {new_assignee or 'nobody'}"
+                    )
+            if new_status == "doing" and new_assignee is None:
+                # Taking a task that nobody holds assigns it to the taker.
+                new_assignee = agent.id
+                changes.append(f"assignee: nobody → {agent.id}")
+            fields["assignee"] = new_assignee
+
+            new_due = _field(task, "due")
+            if due is not None:
+                new_due = self._check_due(due)
+                if new_due != _field(task, "due"):
+                    changes.append(f"due: {_field(task, 'due') or 'none'} → {new_due or 'none'}")
+            fields["due"] = new_due
+
+            if not changes and not note_text:
+                raise BadRequestError(
+                    "nothing to change: give a status, an assignee, a due date or a note"
+                )
+            entry_text = "; ".join(changes) + (f" — {note_text}" if note_text else "")
+            self._reject(validate_text(entry_text, self._known_ids(), self.limits.max_entry_bytes))
+            fields["updated"] = timestamp(now)
+            entry = f"- {timestamp(now)} {entry_text} ({agent.id})"
+            result = self._write_note_file(
+                note_id=task.id,
+                note_type="task",
+                body=self._with_entry(task, entry),
+                aliases=task.aliases,
+                fields=fields,
+                agent=agent,
+                existing=task,
+                message=f"update_task: {task.id}",
+            )
+            return {
+                "task": self._task_dict(result["note"]),
+                "commit": result["commit"],
+                "entry": entry,
+            }
+
+    def handoff_task(
+        self,
+        agent: Agent,
+        task_id: str,
+        to: str,
+        done: str,
+        next: str,
+        blocked: str | None = None,
+    ) -> dict[str, Any]:
+        """Hand a task over to another agent.
+
+        The handoff says what was done, what comes next and, when there is one,
+        what blocks the task. It is written on the task as a dated entry, and
+        the task becomes ``open`` in the hands of the other agent. That entry is
+        what the next agent reads first, so it has what the session handoff has,
+        for one task. Only the agent holding the task, the owner or the curator
+        may hand it over.
+        """
+        done_text, next_text = done.strip(), next.strip()
+        blocked_text = (blocked or "").strip()
+        if not done_text or not next_text:
+            raise BadRequestError("a handoff says what was done and what comes next")
+        with self._lock:
+            self._sync()
+            task = self._task(task_id)
+            if not task_rules.may_change(agent, task):
+                raise PermissionDeniedError(
+                    f"a {agent.role.value} may hand over only a task assigned to it;"
+                    f" {task_id!r} is assigned to {task_rules.assignee_of(task)!r}"
+                )
+            to_id = self._check_assignee(to, agent)
+            if to_id == agent.id:
+                raise BadRequestError(
+                    "a task is not handed over to the agent that holds it;"
+                    " to record progress, use update_task with a note"
+                )
+            now = self._now()
+            stamp = timestamp(now)
+            lines = [f"- {stamp} handoff: {agent.id} → {to_id} ({agent.id})"]
+            for label, text in (
+                ("Done", done_text),
+                ("Next", next_text),
+                ("Blocked", blocked_text),
+            ):
+                if text:
+                    lines.append(f"  - {label}: {text}")
+            entry = "\n".join(lines)
+            self._reject(
+                validate_text("\n".join(lines[1:]), self._known_ids(), self.limits.max_entry_bytes)
+            )
+            fields: dict[str, Any] = {
+                key: value for key, value in task.frontmatter.items() if key not in _RESERVED_FIELDS
+            }
+            fields.update(status="open", assignee=to_id, closed=None, updated=stamp)
+            result = self._write_note_file(
+                note_id=task.id,
+                note_type="task",
+                body=self._with_entry(task, entry),
+                aliases=task.aliases,
+                fields=fields,
+                agent=agent,
+                existing=task,
+                message=f"handoff_task: {task.id} to {to_id}",
+            )
+            return {
+                "task": self._task_dict(result["note"]),
+                "handoff": {
+                    "from": agent.id,
+                    "to": to_id,
+                    "at": stamp,
+                    "done": done_text,
+                    "next": next_text,
+                    "blocked": blocked_text or None,
+                },
+                "commit": result["commit"],
+            }
+
+    def guard_task_note(
+        self, note_type: str, fields: Mapping[str, Any], existing: Note | None
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Keep ``write_note`` from creating a task or changing what the task operations own.
+
+        Returns the fields to write and the issues found. A task is created with
+        :meth:`create_task`; its status, its assignee and its dates change with
+        the task operations. Replacing the text of a task keeps those fields as
+        they are.
+        """
+        issues: list[dict[str, Any]] = []
+        allowed: dict[str, Any] = {}
+        for key, value in fields.items():
+            if key in _MANAGED_FIELDS:
+                if existing is None or existing.type != "task":
+                    issues.append(
+                        {
+                            "code": "task-operation",
+                            "message": f"the field {key!r} of a task changes only through the"
+                            " task operations (create_task, update_task, handoff_task)",
+                        }
+                    )
+                elif value != existing.frontmatter.get(key):
+                    issues.append(
+                        {
+                            "code": "task-operation",
+                            "message": f"the field {key!r} of a task changes only through the"
+                            " task operations (update_task, handoff_task);"
+                            " send the task's own value to keep it, or leave the field out",
+                        }
+                    )
+            else:
+                allowed[key] = value
+        if existing is not None and existing.type == "task":
+            for key in _MANAGED_FIELDS:
+                if key in existing.frontmatter:
+                    allowed[key] = existing.frontmatter[key]
+        return allowed, issues
+
+    # -- Inside -----------------------------------------------------------------
+
+    @staticmethod
+    def _with_entry(task: Note, entry: str) -> str:
+        """Return the text of a task with one more dated entry at its end."""
+        # The first entry is separated from the text above it by a blank line.
+        separator = "\n" if "\n- " in task.body else "\n\n"
+        return task.body.rstrip("\n") + separator + entry + "\n"
+
+    def _task(self, task_id: str) -> Note:
+        """Read the task with the given id. Call inside the lock."""
+        note = self._load(task_id)
+        if note.type != "task":
+            raise BadRequestError(f"the note {task_id!r} is a {note.type or 'note'}, not a task")
+        return note
+
+    def _tasks(self) -> list[Note]:
+        """Read every task of the base. Call inside the lock."""
+        return [self.base.load(meta.relative_path) for meta in self.index.all("task")]
+
+    def _task_dict(self, note: Note) -> dict[str, Any]:
+        """Return a task with the fields a dashboard reads."""
+        return {
+            "id": note.id,
+            "type": "task",
+            "title": note.title,
+            "path": note.relative_path,
+            "author": note.author,
+            "status": note.status,
+            "assignee": _field(note, "assignee"),
+            "workstream": _field(note, "workstream"),
+            "due": _field(note, "due"),
+            "opened": _field(note, "opened"),
+            "closed": _field(note, "closed"),
+            "updated": _field(note, "updated"),
+        }
+
+    def _unfinished(self, tasks: list[Note]) -> list[Note]:
+        return [task for task in tasks if task.status in UNFINISHED_STATUSES]
+
+    def workstream_summary(self, meta: NoteMeta, tasks: list[Note]) -> dict[str, Any]:
+        """Return a workstream with how many unfinished tasks it holds."""
+        open_count = sum(
+            1
+            for task in tasks
+            if task.status in UNFINISHED_STATUSES and _field(task, "workstream") == meta.id
+        )
+        return dict(self._summary(meta), open_tasks=open_count)
+
+    def task_context(self, query: str, tasks: list[Note]) -> dict[str, Any]:
+        """Return what an agent needs about a task or a workstream. Call inside the lock.
+
+        When ``query`` is the id of a task or of a workstream, that note is the
+        centre. Otherwise the workstream whose text best matches the query is.
+        The open tasks of that workstream come along.
+        """
+        meta = self.index.resolve(query)
+        task_note = self.base.load(meta.relative_path) if meta and meta.type == "task" else None
+        workstream: Note | None = None
+        if meta and meta.type == "workstream":
+            workstream = self.base.load(meta.relative_path)
+        else:
+            owner = _field(task_note, "workstream") if task_note else None
+            owner_meta = self.index.resolve(owner) if owner else None
+            if owner_meta is not None:
+                workstream = self.base.load(owner_meta.relative_path)
+            else:
+                hits = self.index.search(query, "workstream", limit=1)
+                workstream = self.base.load(hits[0]["path"]) if hits else None
+        related: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for source in (workstream, task_note):
+            for target in source.links() if source else ():
+                linked = self.index.resolve(target)
+                if linked is not None and linked.id not in seen:
+                    seen.add(linked.id)
+                    related.append(self._summary(linked))
+        open_tasks = (
+            [
+                task
+                for task in self._unfinished(tasks)
+                if _field(task, "workstream") == workstream.id
+            ]
+            if workstream
+            else []
+        )
+        return {
+            "query": query,
+            "workstream": workstream.to_dict() if workstream else None,
+            "task": task_note.to_dict() if task_note else None,
+            "related": related,
+            "open_tasks": [self._task_dict(task) for task in open_tasks[:_CONTEXT_TASKS]],
+        }
+
+    def _statuses(self, status: str | None) -> list[str]:
+        """Turn the ``status`` argument into a list of statuses."""
+        if status is None:
+            return list(UNFINISHED_STATUSES)
+        words = [word.strip() for word in status.split(",") if word.strip()]
+        if words == ["all"]:
+            return list(TASK_STATUSES)
+        unknown = [word for word in words if word not in TASK_STATUSES]
+        if unknown or not words:
+            raise BadRequestError(
+                f"unknown status {', '.join(unknown)!r}. Statuses are:"
+                f" {', '.join(TASK_STATUSES)}, or all"
+            )
+        return words
+
+    def _known_agent_ids(self, agent: Agent) -> frozenset[str]:
+        """Return the ids an agent may give to an assignee. Call inside the lock."""
+        known = {declared.id for declared in self.declared_agents}
+        known.update(record.id for record in self.agents.all() if record.is_active)
+        # The agent making the call may always assign a task to itself.
+        known.add(agent.id)
+        return frozenset(known)
+
+    def _check_assignee(self, value: str | None, agent: Agent) -> str | None:
+        """Return the id of a valid assignee, or ``None`` for none. Call inside the lock."""
+        if value is None or not str(value).strip():
+            return None
+        assignee = str(value).strip()
+        if assignee not in self._known_agent_ids(agent):
+            known = ", ".join(sorted(self._known_agent_ids(agent)))
+            raise BadRequestError(
+                f"unknown agent {assignee!r} as assignee. Agents that may use this base: {known}"
+            )
+        return assignee
+
+    def _check_workstream(self, value: str | None) -> str | None:
+        """Return the id of an existing workstream, or ``None``. Call inside the lock."""
+        if value is None or not str(value).strip():
+            return None
+        workstream = str(value).strip()
+        meta = self.index.resolve(workstream)
+        if meta is None or meta.type != "workstream":
+            raise BadRequestError(
+                f"the workstream {workstream!r} does not exist; create the workstream first"
+            )
+        return workstream
+
+    @staticmethod
+    def _check_due(value: str | None) -> str | None:
+        """Return a valid due date, or ``None`` for none."""
+        if value is None or not str(value).strip():
+            return None
+        due = str(value).strip()
+        if not is_date(due):
+            raise BadRequestError(f"invalid due date {value!r}: use YYYY-MM-DD")
+        return due
+
+    @staticmethod
+    def _task_body(title: str, body: str, done_when: str | None) -> str:
+        """Return the text of a new task: a title, what it is, and when it is done."""
+        parts = [f"# {title}"]
+        text = (body or "").strip()
+        if text:
+            parts.append(text)
+        when = (done_when or "").strip()
+        if when:
+            parts.append(f"**Done when:** {when}")
+        return "\n\n".join(parts) + "\n"

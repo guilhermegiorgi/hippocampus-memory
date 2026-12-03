@@ -1,0 +1,92 @@
+"""Building a service from its configuration.
+
+This is the one place where the storage, the git backend, the search index, the
+agents and the backup are put together, so that the server and the command line
+build them the same way.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from .backup import BackupSync
+from .config import Settings
+from .domain.errors import StorageError
+from .domain.identity import Agent
+from .domain.layout import TYPES_FILENAME
+from .service import BrainService
+from .storage.agents import AgentRegistry
+from .storage.base import BrainBase
+from .storage.git import CliGit, GitBackend
+from .storage.remote import OUTSIDE_AUTHOR_ID, OUTSIDE_MESSAGE, RemoteGit
+from .storage.search import SearchIndex
+
+#: Files at the root of a base that are part of its content.
+_ROOT_FILES = ("handoff.md", "AGENTS.md", "CLAUDE.md", TYPES_FILENAME)
+
+
+def build_service(
+    settings: Settings, *, declared_agents: Sequence[Agent] = ()
+) -> tuple[BrainService, SearchIndex]:
+    """Build the service for the base configured in ``settings``.
+
+    ``declared_agents`` are the agents admitted by the configuration. Returns
+    the service and its search index, so that the caller can close the index
+    when the application stops. Raises :class:`StorageError` when the base
+    folder does not exist, when the file of created agents cannot be read, or
+    when git is required but missing.
+    """
+    registry = AgentRegistry(settings.agents_store_path)
+    base = BrainBase(settings.base_path)
+    if not base.root.is_dir():
+        raise StorageError(f"the base folder does not exist: {base.root}")
+    index = SearchIndex(settings.index_path)
+    try:
+        git: GitBackend = CliGit.open(base.root, mode=settings.git_mode)
+    except StorageError:
+        index.close()
+        raise
+    service = BrainService(base, index, git, registry=registry, declared_agents=declared_agents)
+    return service, index
+
+
+def content_paths(base: BrainBase) -> list[str]:
+    """Return the paths of a base that hold its content.
+
+    Everything else in the folder is left alone by the backup. A change made by
+    hand in one of these paths is committed before the base is pushed.
+    """
+    return [*base.layout.scan_folders, *base.layout.fixed_files, *_ROOT_FILES]
+
+
+def build_backup(settings: Settings, service: BrainService) -> BackupSync | None:
+    """Attach the base to its remote repository, when one is configured.
+
+    Returns ``None`` when no remote is set. Raises :class:`StorageError` when
+    the base is not the root of its own git repository or when the remote
+    address carries a credential.
+    """
+    if settings.backup_remote is None:
+        return None
+    base = service.base
+    remote = RemoteGit.open(
+        base.root,
+        settings.backup_remote,
+        branch=settings.backup_branch,
+        token=settings.backup_token,
+    )
+
+    def sweep() -> None:
+        """Commit the changes made in the files by hand since the last sync."""
+        remote.commit_paths(content_paths(base), OUTSIDE_AUTHOR_ID, OUTSIDE_MESSAGE)
+
+    sync = BackupSync(
+        remote,
+        lock=service.lock,
+        sweep=sweep,
+        rescan=service.rescan,
+        delay=settings.backup_delay,
+        retry=settings.backup_retry,
+    )
+    service.on_commit(lambda commit: sync.request())
+    return sync
