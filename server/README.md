@@ -469,10 +469,11 @@ every request. When it finds none, it says how to declare one.
 
 ### In a panel, such as EasyPanel
 
-A panel deploys the image with three settings:
+A panel deploys the image with four settings:
 
 | Setting | Value |
 |---|---|
+| Build path | `/`, the root of the repository. The Dockerfile is at `server/Dockerfile`. |
 | Volume | Any name, mounted at `/data`. |
 | Variable | `HIPPOCAMPUS_AGENTS`, with the declaration of the agents. |
 | Port | `8000`. |
