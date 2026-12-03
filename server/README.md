@@ -99,6 +99,32 @@ $ claude mcp add --transport http hippocampus http://127.0.0.1:8000/mcp \
 
 The interactive documentation of the REST API is at `/docs`.
 
+### Connecting a hosted MCP client (OAuth)
+
+Some clients, such as Gemini, only add a remote MCP server through OAuth: they cannot send
+a header you type. Set `HIPPOCAMPUS_PUBLIC_URL` to the address the client reaches (https,
+no path) and the service starts answering OAuth next to the bearer tokens, which keep
+working as before. In the client, give only the address of the endpoint, for example
+`https://memory.example.com/mcp`. The client then does the rest:
+
+1. It gets a `401` that points to `/.well-known/oauth-protected-resource` (RFC 9728), and
+   from there to `/.well-known/oauth-authorization-server` (RFC 8414).
+2. It registers itself at `/oauth/register` (RFC 7591).
+3. It opens `/oauth/authorize` in your browser, with PKCE (S256 only) and the `resource`
+   parameter (RFC 8707). The page asks for **the token of an agent**. The client receives
+   that agent: same id in the notes and in git, same role, never more. Use the token of a
+   collaborator to give a client less than yours.
+4. It trades the code at `/oauth/token` for an access token (one hour) and a refresh
+   token (30 days, replaced at every use; using an old one again ends the whole grant).
+
+Revoking an agent, or removing it from the configuration, ends the OAuth access it
+granted at once. `POST /oauth/revoke` ends one grant. A client that wants a fixed
+`client_id` and `client_secret`, as the custom MCP connector of Gemini Enterprise does,
+can call `/oauth/register` itself with `"token_endpoint_auth_method": "client_secret_post"`
+and use what comes back; the redirect address to register is the one that product shows.
+The consent page is hosted by the service, so serve it over https and only approve a
+connection you started.
+
 ## The loop an agent follows
 
 The context operation sends every agent the same short rules, written as a loop,
@@ -137,6 +163,8 @@ to Docker with `--env-file`.
 | `HIPPOCAMPUS_AGENTS_FILE` | none | JSON or YAML file declaring the agents. |
 | `HIPPOCAMPUS_AGENTS` | none | The same declaration, as JSON text. It is used when the file of agents does not exist. |
 | `HIPPOCAMPUS_AGENTS_STORE` | `agents.json` in the data folder | File holding the agents created through the service. |
+| `HIPPOCAMPUS_PUBLIC_URL` | unset | Public address of the service, such as `https://memory.example.com`. Setting it turns on OAuth for hosted MCP clients (see "Connecting a hosted MCP client"). |
+| `HIPPOCAMPUS_OAUTH_STORE` | `oauth.json` in the data folder | File holding the OAuth clients and grants, as digests only. |
 | `HIPPOCAMPUS_INBOX_STORE` | `inbox.json` in the data folder | File holding the direct messages between agents. Outside the base and the backup. |
 | `HIPPOCAMPUS_REQUIRE_AUTH` | `true` | `false` turns authentication off, and every request is then treated as made by the owner. For a local, single-user machine only. |
 | `HIPPOCAMPUS_GIT` | `auto` | `auto` commits when the base is inside a git repository, `on` requires one, and `off` never commits. |
@@ -581,7 +609,8 @@ Each layer depends only on the layers below it.
 | `service/` | The operations, in groups built on shared parts (`base.py`): memory (`memory.py`), the graph of links (`graph.py`), tasks (`tasks.py`), agents (`agents.py`) and the inbox (`inbox.py`). They know nothing about HTTP or MCP, so they can be embedded in another program. |
 | `backup.py` | The sync that pushes the base to its remote on its own, and reports how it stands. |
 | `config.py`, `composition.py`, `bootstrap.py` | Settings from the environment, putting the pieces together, and creating a new base. |
-| `api/` | The adapters: REST (`http.py`), MCP (`mcp.py`), authentication and the identity of the caller (`identity.py`), the graph page (`graph_page.py`), the JSON shapes (`schemas.py`) and the application factory (`app.py`). |
+| `api/` | The adapters: REST (`http.py`), MCP (`mcp.py`), authentication and the identity of the caller (`identity.py`), the graph page (`graph_page.py`), the JSON shapes (`schemas.py`), the OAuth endpoints for hosted MCP clients (`oauth.py`) and the application factory (`app.py`). |
+| `storage/oauth.py` | The OAuth clients and grants, in one JSON file with digests only, like the agents created through the service. |
 | `cli.py` | The command line: `init`, `token`, `lint`, `reindex`, `serve` and `backup`. |
 | `Dockerfile`, `docker-entrypoint.sh` | The image of the service, and what it does before starting: it refuses a data folder it cannot write to, and creates a base in an empty one. |
 

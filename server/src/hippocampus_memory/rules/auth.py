@@ -133,6 +133,10 @@ class StaticTokenStore:
                 return agent
         return None
 
+    def get(self, agent_id: str) -> Agent | None:
+        """Return the declared agent with this id, or ``None``."""
+        return next((agent for agent in self._agents.values() if agent.id == agent_id), None)
+
     def agents(self) -> list[Agent]:
         """Return the declared agents, without any token."""
         return list(self._agents.values())

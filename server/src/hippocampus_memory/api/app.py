@@ -10,6 +10,8 @@ Endpoints:
 - ``GET /health`` — answers without a token.
 - ``/v1/...`` — the REST API. Its documentation is served at ``/docs``.
 - ``/mcp`` — the MCP server, over Streamable HTTP.
+- ``/.well-known/...`` and ``/oauth/...`` — OAuth for hosted MCP clients, when the public
+  address of the service is configured (see :mod:`hippocampus_memory.api.oauth`).
 
 When a remote repository is configured, the base is pushed to it by a sync that
 runs with the application: it starts with it, pushes after each write and
@@ -28,9 +30,11 @@ from .. import __version__
 from ..composition import build_backup, build_service
 from ..config import ConfigurationError, Settings
 from ..rules.auth import Agent, CombinedTokenStore, Role
+from ..storage.oauth import OAuthStore
 from .http import register_error_handlers, register_routes
 from .identity import BearerTokenMiddleware, RequestIdentity
 from .mcp import build_mcp
+from .oauth import register_oauth_routes, resource_metadata_url
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +71,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # A token is accepted when it belongs to an agent declared in the
     # configuration or to one created through the service.
     store = CombinedTokenStore(declared, service.agents) if declared else None
+    oauth: OAuthStore | None = None
+    if settings.public_url is not None and settings.oauth_enabled and declared and store:
+
+        def active_agent(agent_id: str) -> Agent | None:
+            """Find an agent that may still act, among those declared and those created."""
+            found = declared.get(agent_id)
+            if found is not None:
+                return found
+            record = service.agents.get(agent_id)
+            return record.agent if record is not None and record.is_active else None
+
+        oauth = OAuthStore(settings.oauth_store_path, active_agent)
+        # An OAuth access token is accepted wherever a bearer token is, as the same agent.
+        login = store
+        store = CombinedTokenStore(declared, service.agents, oauth)
     identity = RequestIdentity(store, fallback=None if settings.require_auth else OPEN_MODE_AGENT)
     backup = build_backup(settings, service)
     mcp = build_mcp(service, identity, backup)
@@ -94,7 +113,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings.require_auth:
         if store is None:  # validate() refuses this configuration beforehand
             raise ConfigurationError("authentication is required but no agent is declared")
-        app.add_middleware(BearerTokenMiddleware, store=store)
+        if oauth is not None and settings.public_url is not None:
+            app.add_middleware(
+                BearerTokenMiddleware,
+                store=store,
+                public_prefixes=("/.well-known/", "/oauth/"),
+                resource_metadata=resource_metadata_url(settings.public_url),
+            )
+        else:
+            app.add_middleware(BearerTokenMiddleware, store=store)
     else:
         logger.warning(
             "Authentication is off: every request is treated as made by the owner."
@@ -102,6 +129,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
     register_error_handlers(app)
     register_routes(app, service, identity, backup)
+    if oauth is not None and settings.public_url is not None:
+        register_oauth_routes(app, oauth, login, settings.public_url)
     # The MCP application is mounted at the root, after every REST route, with
     # its endpoint at MCP_PATH. That way the endpoint answers at that exact
     # address, without a redirect to a variant with a trailing slash, which not
@@ -112,6 +141,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.service = service
     app.state.mcp = mcp
     app.state.backup = backup
+    app.state.oauth_path = settings.oauth_store_path if oauth is not None else None
     return app
 
 
