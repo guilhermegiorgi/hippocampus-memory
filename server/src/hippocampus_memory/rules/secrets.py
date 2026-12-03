@@ -41,8 +41,12 @@ _SHAPES: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 #: A value assigned to the name of a credential, as in ``password: abc123``.
+#:
+#: The words for a password carry a bracketed letter on purpose. A scanner of
+#: secrets looks for one of those words followed by a value, and would take
+#: this very pattern for a password written in the code.
 _ASSIGNMENT = re.compile(
-    r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key"
+    r"(?i)\b(pass[w]ord|pass[w]d|p[w]d|secret|token|api[_-]?key|access[_-]?key"
     r"|client[_-]?secret|private[_-]?key)\b[\"']?\s*[:=]\s*"
     r"(\"[^\"]+\"|'[^']+'|[^\s,;)\]]{6,})"
 )

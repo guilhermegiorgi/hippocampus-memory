@@ -18,6 +18,8 @@ A_LONG_RANDOM_STRING = "a" * 36
         ("postgres://user:s3cr3tpw@db.example.com/app", "url-password"),
         ("value sk-" + "a" * 32, "api-key"),
         ("password: abc12345", "password-assignment"),
+        ("passwd=abc12345", "passwd-assignment"),
+        ("PWD: abc12345", "pwd-assignment"),
         ('API_KEY = "abcdefgh12345"', "api_key-assignment"),
         ("client-secret: ZZZZZZZZZZZZ9", "client-secret-assignment"),
     ],
