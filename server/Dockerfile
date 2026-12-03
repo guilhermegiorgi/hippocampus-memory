@@ -28,6 +28,7 @@ ENV HIPPOCAMPUS_BASE=/data/base \
     HIPPOCAMPUS_DATA_DIR=/data/cache \
     HIPPOCAMPUS_AGENTS_FILE=/data/agents.yml \
     HIPPOCAMPUS_AGENTS_STORE=/data/agents.json \
+    HIPPOCAMPUS_INBOX_STORE=/data/inbox.json \
     HIPPOCAMPUS_HOST=0.0.0.0 \
     HIPPOCAMPUS_PORT=8000
 

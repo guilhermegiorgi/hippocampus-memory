@@ -53,8 +53,13 @@ from .schemas import (
     EntryResponse,
     HandoffRequest,
     HandoffResponse,
+    InboxResponse,
     LinksResponse,
     LintResponse,
+    MessageSendRequest,
+    MessageSentResponse,
+    MessagesReadRequest,
+    MessagesReadResponse,
     NoteWriteRequest,
     ProcedureRecordRequest,
     ProcedureRecordResponse,
@@ -402,6 +407,42 @@ def register_routes(
             payload.blocked,
         )
 
+    inbox = APIRouter(prefix=API_PREFIX, tags=["inbox"])
+
+    @inbox.post(
+        "/inbox",
+        response_model=MessageSentResponse,
+        status_code=201,
+        summary="Send a direct message to another agent.",
+    )
+    def send_message(payload: MessageSendRequest) -> dict[str, Any]:
+        """Leave a message in another agent's inbox. For urgent, one-off coordination only:
+        what should last goes in a note. The message is not a note: it stays out of the
+        graph, the search, the lint and the backup, and creates no link. Any role may send."""
+        return service.send_message(identity.current(), payload.to, payload.body)
+
+    @inbox.get(
+        "/inbox",
+        response_model=InboxResponse,
+        summary="Read your own inbox.",
+    )
+    def list_inbox(
+        status: str = Query(default="unread", description="unread or all."),
+        limit: int = Query(default=50, ge=1, description="Most messages to return."),
+    ) -> dict[str, Any]:
+        """Return the messages sent to the caller, oldest first. Each agent reads only its
+        own inbox. Reading does not mark anything: use ``POST /v1/inbox/read``."""
+        return service.list_inbox(identity.current(), status, limit)
+
+    @inbox.post(
+        "/inbox/read",
+        response_model=MessagesReadResponse,
+        summary="Mark messages of your inbox as read.",
+    )
+    def mark_messages_read(payload: MessagesReadRequest) -> dict[str, Any]:
+        """Mark the given messages as read, or every unread message when no id is given."""
+        return service.mark_messages_read(identity.current(), payload.ids)
+
     procedures = APIRouter(prefix=API_PREFIX, tags=["procedures"])
 
     @procedures.put(
@@ -467,6 +508,7 @@ def register_routes(
 
     app.include_router(agents)
     app.include_router(tasks)
+    app.include_router(inbox)
     app.include_router(procedures)
     app.include_router(remote)
     app.include_router(router)

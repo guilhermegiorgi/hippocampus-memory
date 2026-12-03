@@ -56,6 +56,9 @@ Work in a loop:
    note, `update_task` for the state of the task.
 6. Close the loop. Mark a task `done` only with a note saying what was done. When another agent
    continues a task, hand it over with `handoff_task`. Call `set_handoff` before the session ends.
+To reach another agent about something urgent that cannot wait, use `send_message`; read your own
+messages with `list_inbox` and `mark_messages_read`. A message is not a note and stays out of the
+base: anything that should last goes in a note, an entry or a task.
 To admit another agent, call `create_agent`. Its token goes straight to that agent through a
 secure channel and never into a note.
 A write that breaks a rule is rejected with every problem listed. Fix them all and send it
@@ -318,6 +321,54 @@ def build_mcp(
             The new agent's record and its token.
         """
         return perform(lambda: service.create_agent(identity.current(), agent_id, role))
+
+    # -- Inbox ---------------------------------------------------------------------
+
+    @mcp.tool(annotations=_APPEND_ONLY)
+    def send_message(to: str, body: str) -> dict[str, Any]:
+        """Send a direct message to another agent, for urgent coordination that cannot wait.
+
+        Use it for one-off coordination: a warning, a request to stop, a question that blocks
+        another agent. Do not use it to record knowledge: for that, write a note, append an
+        entry or use a task, so that the fact is linked and searchable. A message is not a
+        note: it stays out of the graph, the search, the lint and the backup. Never put a
+        password, token or key in it.
+
+        Args:
+            to: Id of the receiving agent, as `list_agents` shows it.
+            body: The message, up to 4000 characters.
+
+        Returns:
+            The message, with its id and the time it was sent.
+        """
+        return perform(lambda: service.send_message(identity.current(), to, body))
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def list_inbox(status: str = "unread", limit: int = 50) -> dict[str, Any]:
+        """Read the messages other agents sent to you. Each agent reads only its own inbox.
+
+        Reading does not mark a message as read: call `mark_messages_read` once you dealt with it.
+
+        Args:
+            status: "unread" (default) or "all".
+            limit: Most messages to return.
+
+        Returns:
+            The messages, oldest first, and how many are unread.
+        """
+        return perform(lambda: service.list_inbox(identity.current(), status, limit))
+
+    @mcp.tool(annotations=_IDEMPOTENT)
+    def mark_messages_read(ids: list[str] | None = None) -> dict[str, Any]:
+        """Mark messages of your inbox as read.
+
+        Args:
+            ids: Ids of the messages. Omit it to mark every unread message.
+
+        Returns:
+            The ids that were marked and how many messages are still unread.
+        """
+        return perform(lambda: service.mark_messages_read(identity.current(), ids))
 
     # -- Recorded procedures -------------------------------------------------------
 
