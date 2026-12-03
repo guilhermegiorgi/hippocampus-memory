@@ -18,6 +18,7 @@ from .service import BrainService
 from .storage.agents import AgentRegistry
 from .storage.base import BrainBase
 from .storage.git import CliGit, GitBackend
+from .storage.inbox import InboxStore
 from .storage.remote import OUTSIDE_AUTHOR_ID, OUTSIDE_MESSAGE, RemoteGit
 from .storage.search import SearchIndex
 
@@ -37,6 +38,7 @@ def build_service(
     when git is required but missing.
     """
     registry = AgentRegistry(settings.agents_store_path)
+    inbox = InboxStore(settings.inbox_store_path)
     base = BrainBase(settings.base_path)
     if not base.root.is_dir():
         raise StorageError(f"the base folder does not exist: {base.root}")
@@ -46,7 +48,9 @@ def build_service(
     except StorageError:
         index.close()
         raise
-    service = BrainService(base, index, git, registry=registry, declared_agents=declared_agents)
+    service = BrainService(
+        base, index, git, registry=registry, inbox=inbox, declared_agents=declared_agents
+    )
     return service, index
 
 

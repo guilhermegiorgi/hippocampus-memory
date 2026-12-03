@@ -80,6 +80,7 @@ class MemoryOperations(TaskOperations):
                     if f"/{meta.relative_path}".count("/active/") == 1
                 ],
                 "open_tasks": mine,
+                "inbox_unread": self.inbox.unread_count(agent.id) if agent is not None else 0,
                 "stats": self.index.stats(),
                 "task": None,
             }

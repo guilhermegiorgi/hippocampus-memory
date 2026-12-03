@@ -30,10 +30,13 @@ TOOLS = [
     "handoff_task",
     "lint",
     "list_agents",
+    "list_inbox",
     "list_tasks",
+    "mark_messages_read",
     "read_note",
     "record_procedure",
     "revoke_agent",
+    "send_message",
     "set_handoff",
     "sync_backup",
     "update_task",
@@ -251,3 +254,24 @@ async def test_the_recording_tools(mcp_client: Client, collaborator: Agent):
 
     assert payload(recorded)["variables"] == ["password"]
     assert payload(replay)["steps"][1]["variable"] == "password"
+
+
+async def test_the_tools_send_list_and_mark(mcp_client: Client, owner: Agent, collaborator: Agent):
+    with acting_as(owner):
+        sent = await mcp_client.call_tool(
+            "send_message", {"to": "support-bot", "body": "Urgent: stop the job."}
+        )
+    message_id = payload(sent)["message"]["id"]
+
+    with acting_as(collaborator):
+        inbox = await mcp_client.call_tool("list_inbox", {})
+        marked = await mcp_client.call_tool("mark_messages_read", {"ids": [message_id]})
+        after = await mcp_client.call_tool("list_inbox", {})
+
+    assert payload(inbox)["messages"][0]["body"] == "Urgent: stop the job."
+    assert payload(marked) == {"marked": [message_id], "unread": 0}
+    assert payload(after)["count"] == 0
+
+    with pytest.raises(ToolError, match="not_found"):
+        with acting_as(owner):
+            await mcp_client.call_tool("send_message", {"to": "ghost", "body": "Hi."})

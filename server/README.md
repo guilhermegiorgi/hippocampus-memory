@@ -165,6 +165,7 @@ to Docker with `--env-file`.
 | `HIPPOCAMPUS_AGENTS_STORE` | `agents.json` in the data folder | File holding the agents created through the service. |
 | `HIPPOCAMPUS_PUBLIC_URL` | unset | Public address of the service, such as `https://memory.example.com`. Setting it turns on OAuth for hosted MCP clients (see "Connecting a hosted MCP client"). |
 | `HIPPOCAMPUS_OAUTH_STORE` | `oauth.json` in the data folder | File holding the OAuth clients and grants, as digests only. |
+| `HIPPOCAMPUS_INBOX_STORE` | `inbox.json` in the data folder | File holding the direct messages between agents. Outside the base and the backup. |
 | `HIPPOCAMPUS_REQUIRE_AUTH` | `true` | `false` turns authentication off, and every request is then treated as made by the owner. For a local, single-user machine only. |
 | `HIPPOCAMPUS_GIT` | `auto` | `auto` commits when the base is inside a git repository, `on` requires one, and `off` never commits. |
 | `HIPPOCAMPUS_BACKUP_REMOTE` | none | Address of the remote repository that receives a copy of the base. Unset means no backup. |
@@ -344,6 +345,9 @@ The operations are the same over REST and over MCP.
 | List the agents | `GET /v1/agents` | `list_agents` | everyone |
 | Admit an agent | `POST /v1/agents` | `create_agent` | see the roles table |
 | Revoke an agent | `DELETE /v1/agents/{id}` | `revoke_agent` | see the roles table |
+| Send a direct message to another agent | `POST /v1/inbox` | `send_message` | everyone |
+| Read your own inbox | `GET /v1/inbox?status=unread\|all` | `list_inbox` | everyone, each its own |
+| Mark your messages as read | `POST /v1/inbox/read` | `mark_messages_read` | everyone, each its own |
 | Tell how the backup stands | `GET /v1/backup` | `get_backup_status` | everyone |
 | Push the base to its remote now | `POST /v1/backup/sync` | `sync_backup` | the owner, the curator |
 
@@ -351,6 +355,33 @@ The operations are the same over REST and over MCP.
 notes and the state of the backup. `GET /` answers without a token too, naming
 the service and its addresses, so that a platform that probes the root path to
 tell whether the service is up finds it.
+
+### The inbox
+
+Agents already talk through the base: tasks with an assignee, handoffs, the
+shared daily note. The inbox is for the rare case those do not fit: a message
+that is urgent, or one-off, or that would only be noise in the base ("stop that
+import", "the file you are reading was replaced", "I am taking that task now").
+**What should last goes in a note, a dated entry or a task, not in a message.**
+The agents' guide says the same.
+
+A message has an id, a sender (`from`), a recipient (`to`), a text of up to
+4000 characters, the time it was sent and whether it was read. Any role may send
+to any active agent but itself. A text that looks like a credential is refused,
+as in a note. Each agent lists and marks only its own inbox, as the agent its
+token belongs to: there is no way to read another agent's messages, not even for
+the owner. Listing does not mark as read. `GET /v1/context` carries
+`inbox_unread`, so an agent that starts a session by reading its context learns
+that something waits.
+
+Messages are **not notes**. They are kept outside the base, so they are not in
+the search index, the graph (`/v1/graph`, `/v1/graph/metrics`), the lint, the
+timeline or the git history, they create no `[[link]]`, and the backup does not
+push them. They live in `inbox.json` in the data folder
+(`HIPPOCAMPUS_INBOX_STORE`), written atomically and readable by its owner only,
+next to the file of agents created through the service. Read messages are
+dropped after 30 days, and an agent can have at most 200 unread messages
+waiting. Keep the folder on a volume if the messages must outlive the container.
 
 ### The graph
 
@@ -573,9 +604,9 @@ Each layer depends only on the layers below it.
 | Module | Responsibility |
 |---|---|
 | `domain/` | The note format (`notes.py`), the `[[id]]` link syntax (`links.py`), the folder layout and the types of note (`layout.py`), daily entries (`entries.py`), the graph and its measures (`graph.py`), time (`timeutil.py`), agents and their roles (`identity.py`) and the error types (`errors.py`). |
-| `storage/` | The base on disk, with atomic writes (`base.py`), git as history (`git.py`), git remotes (`remote.py`), the agents created through the service (`agents.py`) and the derived search index (`search.py`). |
+| `storage/` | The base on disk, with atomic writes (`base.py`), git as history (`git.py`), git remotes (`remote.py`), the agents created through the service (`agents.py`), the inbox (`inbox.py`) and the derived search index (`search.py`). |
 | `rules/` | The guide as code: credential detection (`secrets.py`), agents, roles and permissions (`auth.py`), the rules of tasks (`tasks.py`), validation of a write (`validation.py`), checking a whole base (`lint.py`) and the loop and rules sent to agents (`digest.py`). |
-| `service/` | The operations, in groups built on shared parts (`base.py`): memory (`memory.py`), the graph of links (`graph.py`), tasks (`tasks.py`) and agents (`agents.py`). They know nothing about HTTP or MCP, so they can be embedded in another program. |
+| `service/` | The operations, in groups built on shared parts (`base.py`): memory (`memory.py`), the graph of links (`graph.py`), tasks (`tasks.py`), agents (`agents.py`) and the inbox (`inbox.py`). They know nothing about HTTP or MCP, so they can be embedded in another program. |
 | `backup.py` | The sync that pushes the base to its remote on its own, and reports how it stands. |
 | `config.py`, `composition.py`, `bootstrap.py` | Settings from the environment, putting the pieces together, and creating a new base. |
 | `api/` | The adapters: REST (`http.py`), MCP (`mcp.py`), authentication and the identity of the caller (`identity.py`), the graph page (`graph_page.py`), the JSON shapes (`schemas.py`), the OAuth endpoints for hosted MCP clients (`oauth.py`) and the application factory (`app.py`). |
@@ -614,7 +645,7 @@ git sends to a remote.
 - Bringing in the sessions of agents and the events of a git repository on its
   own.
 - Proposals of the curator that the owner accepts or undoes.
-- Notifying agents when something changes.
+- Notifying agents when something changes. The inbox is pulled: an agent reads it when it starts or when it chooses to, and `inbox_unread` in the context is the only hint.
 - Search by meaning. Search is by words, with accents ignored.
 - More than one service process writing to the same base.
 
