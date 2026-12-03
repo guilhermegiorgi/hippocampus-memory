@@ -29,7 +29,7 @@ _Authorizes = Callable[[dict[str, Any], Any, Any], Awaitable[None]]
 
 _current_agent: ContextVar[Agent | None] = ContextVar("hippocampus_current_agent", default=None)
 
-_WWW_AUTHENTICATE = b'Bearer realm="hippocampus"'
+_WWW_AUTHENTICATE = 'Bearer realm="hippocampus"'
 
 
 def current_agent() -> Agent | None:
@@ -65,18 +65,37 @@ class BearerTokenMiddleware:
     #: Paths that answer without a token.
     PUBLIC_PATHS = frozenset({"/", "/health"})
 
-    def __init__(self, app: _Authorizes, store: TokenStore) -> None:
+    def __init__(
+        self,
+        app: _Authorizes,
+        store: TokenStore,
+        public_prefixes: tuple[str, ...] = (),
+        resource_metadata: str | None = None,
+    ) -> None:
+        """``public_prefixes`` are paths that answer without a token as well, such as the
+        OAuth endpoints. ``resource_metadata`` is the address of the protected resource
+        metadata; when set, a ``401`` points to it, as the MCP authorization spec asks."""
         self.app = app
         self._store = store
+        self._prefixes = public_prefixes
+        challenge = _WWW_AUTHENTICATE
+        if resource_metadata:
+            challenge += f', resource_metadata="{resource_metadata}"'
+        self._challenge = challenge.encode()
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         """Authenticate the request and continue, or answer ``401``."""
-        if scope["type"] != "http" or scope.get("path") in self.PUBLIC_PATHS:
+        path = scope.get("path", "")
+        if (
+            scope["type"] != "http"
+            or path in self.PUBLIC_PATHS
+            or any(path.startswith(prefix) for prefix in self._prefixes)
+        ):
             await self.app(scope, receive, send)
             return
         agent = self._authenticate(scope)
         if agent is None:
-            await _reject(send, "Missing or invalid bearer token.")
+            await _reject(send, "Missing or invalid bearer token.", self._challenge)
             return
         state = scope.setdefault("state", {})
         state["agent"] = agent
@@ -94,7 +113,7 @@ class BearerTokenMiddleware:
         return self._store.authenticate(credential.strip())
 
 
-async def _reject(send: Any, message: str) -> None:
+async def _reject(send: Any, message: str, challenge: bytes) -> None:
     """Send a ``401`` response that tells the client a bearer token is expected."""
     body = f'{{"error": {{"code": "unauthenticated", "message": "{message}"}}}}'.encode()
     await send(
@@ -104,7 +123,7 @@ async def _reject(send: Any, message: str) -> None:
             "headers": [
                 (b"content-type", b"application/json"),
                 (b"content-length", str(len(body)).encode()),
-                (b"www-authenticate", _WWW_AUTHENTICATE),
+                (b"www-authenticate", challenge),
             ],
         }
     )
