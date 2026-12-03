@@ -141,6 +141,37 @@ def test_a_missing_agents_file_is_a_configuration_error(tmp_path: Path):
     assert "role: owner" in str(missing.value.hint)
 
 
+def test_agents_given_as_text_are_used_when_the_named_file_does_not_exist(tmp_path: Path):
+    """A panel can only set variables, while the image of the container names a file."""
+    settings = Settings(
+        agents_file=tmp_path / "absent.yml",
+        agents_json=json.dumps(
+            [{"agent": "atlas", "role": "curator", "token": "curator-token-0123456789"}]
+        ),
+    )
+
+    store = settings.load_agents()
+
+    assert store is not None
+    assert [agent.id for agent in store.agents()] == ["atlas"]
+
+
+def test_the_file_of_agents_is_used_when_it_exists_beside_the_text(tmp_path: Path):
+    agents_file = tmp_path / "agents.yml"
+    agents_file.write_text(
+        "- agent: atlas\n  role: curator\n  token: curator-token-0123456\n", encoding="utf-8"
+    )
+    settings = Settings(
+        agents_file=agents_file,
+        agents_json=json.dumps([{"agent": "other", "role": "owner", "token": "another-token"}]),
+    )
+
+    store = settings.load_agents()
+
+    assert store is not None
+    assert [agent.id for agent in store.agents()] == ["atlas"]
+
+
 def test_a_base_folder_that_does_not_exist_is_refused(tmp_path: Path):
     with pytest.raises(StorageError, match="does not exist"):
         build_service(Settings(base_path=tmp_path / "absent", agents_json="[]"))

@@ -135,7 +135,7 @@ to Docker with `--env-file`.
 | `HIPPOCAMPUS_BASE` | current folder | Folder of the base to serve. |
 | `HIPPOCAMPUS_DATA_DIR` | `.hippocampus` in the base | Folder for derived files, such as the search index. |
 | `HIPPOCAMPUS_AGENTS_FILE` | none | JSON or YAML file declaring the agents. |
-| `HIPPOCAMPUS_AGENTS` | none | The same declaration, as JSON text. The file wins when both are set. |
+| `HIPPOCAMPUS_AGENTS` | none | The same declaration, as JSON text. It is used when the file of agents does not exist. |
 | `HIPPOCAMPUS_AGENTS_STORE` | `agents.json` in the data folder | File holding the agents created through the service. |
 | `HIPPOCAMPUS_REQUIRE_AUTH` | `true` | `false` turns authentication off, and every request is then treated as made by the owner. For a local, single-user machine only. |
 | `HIPPOCAMPUS_GIT` | `auto` | `auto` commits when the base is inside a git repository, `on` requires one, and `off` never commits. |
@@ -385,6 +385,9 @@ $ HIPPOCAMPUS_BACKUP_REMOTE=https://github.com/guilhermegiorgi/brain.git \
   HIPPOCAMPUS_BACKUP_TOKEN=<the token> hippocampus serve
 ```
 
+In the container the base is already a git repository, so the two variables are
+enough and `connect` is not needed.
+
 What the backup does, and what it never does:
 
 - **It pushes every commit**, and commits first the changes made by hand in the
@@ -435,60 +438,71 @@ that folder is the search index, which is rebuilt at any time.
 
 ## Deploying on a server
 
-A `Dockerfile` is included. The base, the agents file and the file of created
-agents stay outside the image, in one folder of the host that is mounted into
-the container. The service needs three things in that folder before it starts:
-the guide, a base, and an agents file with at least the owner.
+A `Dockerfile` is included. Build it from the root of the repository, because
+the image carries the guide:
 
 ```console
-$ docker build -t hippocampus-memory server
-$ mkdir -p /srv/hippocampus/base
-$ cp AGENTS.md /srv/hippocampus/base/
-$ docker run --rm hippocampus-memory hippocampus token
-hc_...
-$ cat > /srv/hippocampus/agents.yml <<'AGENTS'
-- agent: guilherme
-  role: owner
-  token: <the token printed above>
-AGENTS
-$ sudo chown -R 1000:1000 /srv/hippocampus
-$ docker run --rm -v /srv/hippocampus:/data hippocampus-memory hippocampus init /data/base
+$ docker build -f server/Dockerfile -t hippocampus-memory .
 ```
 
-Then fill in `/srv/hippocampus/base/index.md` and start the service:
+The base and the agents are not part of the image. They live in the folder
+mounted at `/data`, which can start empty: the container then creates a base
+there, with the guide and a git repository of its own, and says so in its log.
+All it needs from you is the first agents, given either way:
+
+- in a file `agents.yml` in that folder, as in the quick start;
+- or in the variable `HIPPOCAMPUS_AGENTS`, as JSON text. This is the way where
+  only variables can be set.
 
 ```console
+$ docker run --rm hippocampus-memory hippocampus token
+hc_...
 $ docker run -d --name hippocampus -p 8000:8000 \
-    -v /srv/hippocampus:/data \
+    -e HIPPOCAMPUS_AGENTS='[{"agent": "guilherme", "role": "owner", "token": "<the token above>"}]' \
+    -v hippocampus:/data \
     hippocampus-memory
 ```
 
-Inside the container the base is `/data/base`, the agents file is
-`/data/agents.yml`, and the agents created through the service are kept in
-`/data/agents.json`. No variable needs to be set for this: the image already
-points at those paths. When the service refuses to start with `cannot read the
-agents file /data/agents.yml`, the mounted folder has no `agents.yml`. It never
-starts without it, because it would otherwise reject every request.
+Then fill in the `index.md` of the base, which the volume holds at `base/index.md`.
+The service never starts without an agent, because it would otherwise reject
+every request. When it finds none, it says how to declare one.
 
-To keep a copy of the base on GitHub, put the variables of the backup in a copy
-of [`env.example`](env.example) and give that copy to Docker with `--env-file`.
-The environment file holds tokens, so it stays out of git. Five things to keep
-in mind:
+### In a panel, such as EasyPanel
 
-- The container runs as user id 1000, so that the files the service creates in
-  the base belong to that user instead of root. The mounted folder has to belong
-  to that user. For another owner, start the container with `--user <uid>:<gid>`.
+A panel deploys the image with three settings:
+
+| Setting | Value |
+|---|---|
+| Volume | Any name, mounted at `/data`. |
+| Variable | `HIPPOCAMPUS_AGENTS`, with the declaration of the agents. |
+| Port | `8000`. |
+
+A volume created by the panel starts empty and belongs to the user of the
+container, because the image creates the folder before the volume is mounted
+over it. A folder of the host that is mounted by hand does not: it has to
+belong to user id 1000, and the container says so when it does not:
+
+```console
+$ chown -R 1000:1000 /srv/hippocampus
+```
+
+The agents can also be given to a panel as a file mounted at `/data/agents.yml`.
+
+To keep a copy of the base on GitHub, set `HIPPOCAMPUS_BACKUP_REMOTE` and
+`HIPPOCAMPUS_BACKUP_TOKEN` and start the container again. The base is already a
+git repository, so nothing else needs to be done. If a file holds the
+variables, keep it out of git: it holds tokens. [`env.example`](env.example)
+lists every variable.
+
+Four more things to keep in mind:
+
 - Put the service behind a reverse proxy that provides HTTPS, because the token
   travels in every request.
 - Run a single worker process. Writes are serialized inside one process, and so
   is the search index.
-- Add `.hippocampus/` to the `.gitignore` of the base, so that the search index
-  never enters git. `hippocampus init` does this for a new base.
-- To keep a copy of the base on GitHub, give the container
-  `HIPPOCAMPUS_BACKUP_REMOTE` and `HIPPOCAMPUS_BACKUP_TOKEN`, for example
-  through an environment file that is not committed. The base at `/data/base`
-  must then be a git repository of its own:
-  `docker exec hippocampus hippocampus backup connect OWNER/REPOSITORY`.
+- For another owner of the files, start the container with `--user <uid>:<gid>`.
+- The agents created through the service are kept in `agents.json` in the same
+  folder, and are not in git. Back that file up with the base.
 
 ## How the code is organized
 
@@ -504,6 +518,7 @@ Each layer depends only on the layers below it.
 | `config.py`, `composition.py`, `bootstrap.py` | Settings from the environment, putting the pieces together, and creating a new base. |
 | `api/` | The adapters: REST (`http.py`), MCP (`mcp.py`), authentication and the identity of the caller (`identity.py`), the JSON shapes (`schemas.py`) and the application factory (`app.py`). |
 | `cli.py` | The command line: `init`, `token`, `lint`, `reindex`, `serve` and `backup`. |
+| `Dockerfile`, `docker-entrypoint.sh` | The image of the service, and what it does before starting: it refuses a data folder it cannot write to, and creates a base in an empty one. |
 
 To add a note type to a base, declare it in the base's `types.yml`. To add one
 to the guide itself, register a `TypeSpec` on the layout: the folder, the

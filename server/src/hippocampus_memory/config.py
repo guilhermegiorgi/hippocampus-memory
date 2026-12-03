@@ -11,8 +11,9 @@ Every setting is an environment variable whose name starts with
 ``HIPPOCAMPUS_AGENTS_FILE``
     Path of a JSON or YAML file that declares the agents and their tokens.
 ``HIPPOCAMPUS_AGENTS``
-    The same declaration, as JSON text. The file takes precedence when both
-    are set.
+    The same declaration, as JSON text. It is used when no file of agents
+    exists, which is how agents are declared where only variables can be set,
+    as in a container managed by a panel.
 ``HIPPOCAMPUS_AGENTS_STORE``
     File holding the agents created through the service, with a digest of each
     token. Default: ``agents.json`` in the data folder. Unlike the rest of that
@@ -98,8 +99,8 @@ least the owner:
       role: owner
       token: <the token printed by "hippocampus token">
 
-In a container, the file is agents.yml inside the folder mounted at /data.
-Every variable is listed, with its meaning, in env.example."""
+Where only variables can be set, give the same declaration as JSON text in
+HIPPOCAMPUS_AGENTS. Every variable is listed, with its meaning, in env.example."""
 
 
 class ConfigurationError(ValueError):
@@ -271,7 +272,12 @@ class Settings:
         """
         if not self.require_auth:
             return None
-        if self.agents_file is not None:
+        # The file is used when it exists. A file that is only named, as the
+        # image of the container names it, gives way to the declaration given
+        # as text.
+        if self.agents_file is not None and (
+            self.agents_file.is_file() or self.agents_json is None
+        ):
             try:
                 text = self.agents_file.read_text(encoding="utf-8")
             except OSError as exc:
