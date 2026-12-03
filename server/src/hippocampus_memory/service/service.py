@@ -21,6 +21,11 @@ Writing to the base (:mod:`~hippocampus_memory.service.memory`)
 - :meth:`BrainService.write_note` — create or replace a whole note.
 - :meth:`BrainService.set_handoff` — write the session handoff.
 
+The graph of links (:mod:`~hippocampus_memory.service.graph`)
+
+- :meth:`BrainService.get_graph` — the notes and links of the base, or around one note.
+- :meth:`BrainService.graph_metrics` — orphans, hubs, clusters and broken links.
+
 Tasks (:mod:`~hippocampus_memory.service.tasks`)
 
 - :meth:`BrainService.list_tasks` — the tasks that match a status, an assignee or a workstream.
@@ -43,10 +48,11 @@ Agents (:mod:`~hippocampus_memory.service.agents`)
 from __future__ import annotations
 
 from .agents import AgentOperations
+from .graph import GraphOperations
 from .recorder import RecorderOperations
 
 __all__ = ["BrainService"]
 
 
-class BrainService(AgentOperations, RecorderOperations):
+class BrainService(AgentOperations, GraphOperations, RecorderOperations):
     """Every operation of a base, independent of transport."""
