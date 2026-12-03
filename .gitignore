@@ -1,0 +1,12 @@
+# Segredos: nunca entram no repositório
+.env
+.env.*
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Sistema
+.DS_Store
+Thumbs.db
