@@ -55,6 +55,9 @@ from .schemas import (
     LinksResponse,
     LintResponse,
     NoteWriteRequest,
+    ProcedureRecordRequest,
+    ProcedureRecordResponse,
+    ReplayResponse,
     SearchResponse,
     TaskCreateRequest,
     TaskHandoffRequest,
@@ -349,6 +352,37 @@ def register_routes(
             payload.blocked,
         )
 
+    procedures = APIRouter(prefix=API_PREFIX, tags=["procedures"])
+
+    @procedures.put(
+        "/procedures/{procedure_id}",
+        response_model=ProcedureRecordResponse,
+        summary="Record a flow done through a screen as a procedure.",
+    )
+    def record_procedure(procedure_id: str, payload: ProcedureRecordRequest) -> dict[str, Any]:
+        """Write the steps as a procedure note. With ``stable`` the note also holds a replay
+        script. A private value is a variable, never the value; a step that types into a
+        private field without one is rejected."""
+        return service.record_procedure(
+            identity.current(),
+            procedure_id,
+            payload.title,
+            [step.model_dump() for step in payload.steps],
+            purpose=payload.purpose,
+            stable=payload.stable,
+            aliases=payload.aliases,
+        )
+
+    @procedures.get(
+        "/procedures/{procedure_id}/replay",
+        response_model=ReplayResponse,
+        summary="Read the replay script of a stable procedure.",
+    )
+    def get_replay(procedure_id: str) -> dict[str, Any]:
+        """Return the steps as data, and the variables the caller must fill in. The service
+        runs nothing: the agent replays the steps with its own screen tools."""
+        return service.get_replay(procedure_id)
+
     remote = APIRouter(prefix=API_PREFIX, tags=["backup"])
 
     @remote.get(
@@ -383,5 +417,6 @@ def register_routes(
 
     app.include_router(agents)
     app.include_router(tasks)
+    app.include_router(procedures)
     app.include_router(remote)
     app.include_router(router)
