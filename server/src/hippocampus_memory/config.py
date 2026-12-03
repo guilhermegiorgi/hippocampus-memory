@@ -14,6 +14,9 @@ Every setting is an environment variable whose name starts with
     The same declaration, as JSON text. It is used when no file of agents
     exists, which is how agents are declared where only variables can be set,
     as in a container managed by a panel.
+``HIPPOCAMPUS_PUBLIC_URL`` and ``HIPPOCAMPUS_OAUTH_STORE``
+    Turn on OAuth for hosted MCP clients, and say where its clients and grants are kept.
+
 ``HIPPOCAMPUS_AGENTS_STORE``
     File holding the agents created through the service, with a digest of each
     token. Default: ``agents.json`` in the data folder. Unlike the rest of that
@@ -64,6 +67,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -152,6 +156,12 @@ class Settings:
     backup_delay: float = DEFAULT_DELAY_SECONDS
     #: Seconds to wait before trying again after a failed attempt.
     backup_retry: float = DEFAULT_RETRY_SECONDS
+    #: Public address of the service, such as ``https://memory.example.com``. Setting it
+    #: turns on OAuth for hosted MCP clients; ``None`` leaves bearer tokens as the only way in.
+    public_url: str | None = None
+    #: File holding the OAuth clients and grants. ``None`` means ``oauth.json`` in the data
+    #: folder.
+    oauth_store: Path | None = None
     #: Address the server listens on.
     host: str = "127.0.0.1"
     #: Port the server listens on.
@@ -210,12 +220,15 @@ class Settings:
         agents_file = read("AGENTS_FILE")
         data_dir = read("DATA_DIR")
         agents_store = read("AGENTS_STORE")
+        oauth_store = read("OAUTH_STORE")
         return cls(
             base_path=_absolute(read("BASE") or "."),
             data_dir=_absolute(data_dir) if data_dir else None,
             agents_file=_absolute(agents_file) if agents_file else None,
             agents_json=read("AGENTS"),
             agents_store=_absolute(agents_store) if agents_store else None,
+            public_url=(read("PUBLIC_URL") or "").rstrip("/") or None,
+            oauth_store=_absolute(oauth_store) if oauth_store else None,
             require_auth=read_bool("REQUIRE_AUTH", True),
             git_mode=read("GIT") or "auto",
             backup_remote=read("BACKUP_REMOTE"),
@@ -240,6 +253,17 @@ class Settings:
         folder = self.data_dir or (self.base_path / DEFAULT_DATA_DIR_NAME)
         return self.agents_store if self.agents_store is not None else folder / "agents.json"
 
+    @property
+    def oauth_store_path(self) -> Path:
+        """Path of the file holding the OAuth clients and grants."""
+        folder = self.data_dir or (self.base_path / DEFAULT_DATA_DIR_NAME)
+        return self.oauth_store if self.oauth_store is not None else folder / "oauth.json"
+
+    @property
+    def oauth_enabled(self) -> bool:
+        """Whether hosted MCP clients may connect through OAuth."""
+        return self.public_url is not None and self.require_auth
+
     def validate(self) -> None:
         """Fail early, with a clear message, on a configuration that cannot run.
 
@@ -251,6 +275,21 @@ class Settings:
                 f"git mode must be one of {', '.join(_GIT_MODES)}, not {self.git_mode!r}",
                 variable="GIT",
             )
+        if self.public_url is not None:
+            parts = urlsplit(self.public_url)
+            local = parts.hostname in ("localhost", "127.0.0.1", "::1")
+            if (
+                not parts.hostname
+                or parts.path not in ("", "/")
+                or parts.query
+                or parts.fragment
+                or not (parts.scheme == "https" or (parts.scheme == "http" and local))
+            ):
+                raise ConfigurationError(
+                    "the public address must be https, with no path, such as"
+                    " https://memory.example.com (http only on localhost)",
+                    variable="PUBLIC_URL",
+                )
         if self.backup_remote is not None and self.git_mode == "off":
             raise ConfigurationError(
                 "a backup remote is set but git mode is off;"
