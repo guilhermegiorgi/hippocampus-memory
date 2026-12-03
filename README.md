@@ -7,12 +7,13 @@ Memória longa e contexto histórico para agentes de IA, em arquivos Markdown, q
 - **Cada agente começa do zero.** O que um agente aprendeu num projeto não chega ao agente seguinte.
 - **A memória fica presa na ferramenta.** Trocar de agente ou de provedor é perder o histórico.
 - **O contexto se perde entre sessões.** Fica espalhado por conversas, e as decisões perdem o motivo.
+- **O trabalho não passa de um agente a outro.** Cada um guarda as suas tarefas, e ninguém vê o conjunto.
 
 ## O conceito
 
 O Hippocampus Memory trata a memória como um registro datado, e não como uma lista de instruções.
 
-- **O tipo da pergunta define a pasta.** Quem é? O que é verdade? O que foi decidido? Como se faz? O que está em movimento? O que aconteceu? Cada pergunta tem um lugar fixo.
+- **O tipo da pergunta define a pasta.** Quem é? O que é verdade? O que foi decidido? Como se faz? O que está em movimento? O que há para fazer? O que aconteceu? Cada pergunta tem um lugar fixo.
 - **Quem escreve é o agente.** A pessoa conversa, e o agente transforma a conversa em notas, citando a pessoa literalmente.
 - **Origem e data em tudo.** Cada fato diz quem o informou ou como foi constatado, e quando. O que foi dito, o que foi observado e o que foi inferido vêm marcados.
 - **Um fato tem um só dono.** Cada fato mora em uma única nota, e as outras apontam para ela.
@@ -28,6 +29,8 @@ As notas são arquivos Markdown comuns. Qualquer pessoa ou programa pode lê-las
 ├── AGENTS.md            o guia: regras, protocolo de sessão e modelos
 ├── CLAUDE.md            arquivo-ponte que aponta para o guia
 ├── index.md             porta de entrada: configuração e situação da base
+├── handoff.md           o que a próxima sessão precisa saber
+├── types.yml            tipos de nota que esta base acrescenta aos do guia (facultativo)
 ├── entities/            quem é, o que é
 │   ├── people/
 │   ├── orgs/
@@ -41,9 +44,11 @@ As notas são arquivos Markdown comuns. Qualquer pessoa ou programa pode lê-las
 ├── workstreams/         o que está em movimento
 │   ├── active/
 │   ├── completed/
-│   └── someday/
+│   ├── someday/
+│   └── tasks/           o que há para fazer, quem faz e em que ponto está
 ├── timeline/daily/      o que aconteceu em cada dia
-└── comms/chat/          o que foi dito em cada conversa
+├── comms/chat/          o que foi dito em cada conversa
+└── server/              o serviço de acesso: REST e MCP, em Python
 ```
 
 O guia completo está em [`AGENTS.md`](AGENTS.md): princípios, tipos de nota, regras de leitura e escrita, protocolo de sessão e modelos.
@@ -53,23 +58,63 @@ O guia completo está em [`AGENTS.md`](AGENTS.md): princípios, tipos de nota, r
 | Caminho | Para quem | Estado |
 |---|---|---|
 | Arquivos | Agentes com acesso à pasta, que leem o guia ao abri-la | pronto |
-| Serviço de acesso, por REST e MCP | Agentes remotos, que consultam a base por HTTP | próximo passo |
+| Serviço de acesso, por REST e MCP | Agentes remotos, que consultam a base por HTTP | pronto |
 
-O serviço de acesso será escrito em Python, com FastAPI e FastMCP. Ele será a única porta de escrita da base: recebe as alterações dos agentes, aplica as regras do guia e grava cada alteração como um commit. Vai oferecer três grupos de operações: consultar (contexto, busca, leitura, links e linha do tempo), registrar (item datado, nota e handoff) e verificar (links quebrados e frontmatter incompleto).
+O serviço de acesso está em `server/`, escrito em Python com FastAPI e FastMCP. Ele é a porta de escrita para os agentes que não têm acesso à pasta: recebe as alterações, aplica as regras do guia e grava cada alteração como um commit, assinado pelo agente que a fez. O mesmo conjunto de operações está disponível por REST e por MCP, para que o agente não dependa de um transporte só.
+
+- **Identidade por token.** Cada agente se identifica por um token, que define o seu papel: dono, curador ou colaborador. Um agente pode criar o token de outro, com um papel inferior ao seu, e revogá-lo. O papel de dono nunca é concedido pelo serviço: só pela configuração.
+- **O loop de trabalho.** A primeira consulta devolve a cada agente as mesmas regras curtas, escritas como um loop de seis passos: orientar-se, planejar, ler, agir, registrar e fechar. O agente registra conforme trabalha, e não só no fim.
+- **Tarefas.** Uma tarefa é uma nota, com estado e responsável. O estado só muda pelas operações de tarefa, então um painel pode confiar nele. Um agente entrega a tarefa a outro escrevendo na própria tarefa o que foi feito, o que vem depois e o que bloqueia.
+- **Backup no GitHub.** O serviço mantém uma cópia da base num repositório remoto, sozinho: envia cada escrita depois de alguns segundos, tenta de novo quando o repositório não responde e nunca resolve um conflito por conta própria.
+- **Tipos próprios.** A base declara em `types.yml` os tipos de nota que acrescenta aos do guia, sem mudar o código.
+
+A instalação, a configuração e a referência das operações estão no [README do servidor](server/README.md), em inglês.
+
+## O sistema completo
+
+O Hippocampus Memory é um sistema de memória para agentes, e não só uma pasta de notas:
+
+1. Um servidor MCP, na sua VPS ou hospedado, entrega o mesmo conhecimento a qualquer agente.
+2. Um aplicativo de desktop organiza tudo por entidades (pessoas, projetos, decisões) e mostra como o estado de cada uma mudou com o tempo.
+3. Git e sessões de agentes entram sozinhos.
+4. Quando chega conteúdo novo, um agente propõe o que atualizar, fundir ou marcar como contraditório; você aceita ou desfaz.
+5. O sistema revisa as próprias regras com o uso. As notas continuam em Markdown exportável.
+
+| Parte | Estado |
+|---|---|
+| Servidor, por MCP e REST | pronto, em `server/` |
+| Notas em Markdown exportável | pronto: a base é feita só de arquivos |
+| Tokens criados por um agente para outro | pronto |
+| Tarefas com estado e responsável, entrega entre agentes e consulta para painel | pronto |
+| Backup autônomo num repositório do GitHub | pronto |
+| Tipos de nota próprios, declarados pela base | pronto |
+| Regras revisadas com o uso | em parte: cada regra nasce de um episódio registrado, e o guia já diz como uma regra muda |
+| Git e sessões de agentes entrando sozinhos | por construir; o guia já define o que um importador registra |
+| Propostas de atualização, fusão e contradição, com aceitar e desfazer | por construir; o guia já define a regra |
+| Aplicativo de desktop | por construir |
+
+As regras das partes por construir estão na seção 9 do guia, para que um agente de código possa implementá-las sem reinterpretar o conceito.
 
 ## Como começar
 
 1. Copie o repositório.
 2. Abra a pasta com um agente. Ele lê o `AGENTS.md` e segue o protocolo de sessão da seção 12.
 3. Preencha o `index.md`: quem é o dono da base, em que língua e fuso as notas são escritas, quais agentes escrevem nela e o que não pode entrar.
-4. Trabalhe. O agente registra decisões, preferências, frentes e o diário conforme o trabalho acontece.
+4. Trabalhe. O agente registra decisões, preferências, frentes, tarefas e o diário conforme o trabalho acontece.
+
+Para usar o serviço de acesso, siga o [README do servidor](server/README.md).
 
 ## Estado do projeto
 
 - [x] Guia da base (`AGENTS.md`)
 - [x] Estrutura inicial e esqueleto do `index.md`
-- [ ] Serviço de acesso em Python: REST e MCP, autenticação por agente e verificação das regras
-- [ ] Rotina de curadoria
+- [x] Serviço de acesso em Python: REST e MCP, autenticação por agente e verificação das regras
+- [x] Tokens de novos agentes criados e revogados por um agente
+- [x] Tarefas como notas, entrega de tarefas entre agentes e consulta para painel de tarefas
+- [x] Backup autônomo da base num repositório do GitHub
+- [ ] Importação automática de sessões de agentes e de eventos do git
+- [ ] Propostas de curadoria: atualizar, fundir e marcar contradição, com aceitar e desfazer
+- [ ] Aplicativo de desktop, organizado por entidades e com a história de cada uma
 
 ## O nome
 
