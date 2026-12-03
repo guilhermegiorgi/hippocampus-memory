@@ -28,6 +28,11 @@ Tasks (:mod:`~hippocampus_memory.service.tasks`)
 - :meth:`BrainService.update_task` — change the status, the assignee or the due date of a task.
 - :meth:`BrainService.handoff_task` — hand a task over to another agent.
 
+Recorded procedures (:mod:`~hippocampus_memory.service.recorder`)
+
+- :meth:`BrainService.record_procedure` — turn a flow done through a screen into a procedure.
+- :meth:`BrainService.get_replay` — read the replay script of a stable procedure.
+
 Agents (:mod:`~hippocampus_memory.service.agents`)
 
 - :meth:`BrainService.create_agent` — admit a new agent and return its token once.
@@ -38,9 +43,10 @@ Agents (:mod:`~hippocampus_memory.service.agents`)
 from __future__ import annotations
 
 from .agents import AgentOperations
+from .recorder import RecorderOperations
 
 __all__ = ["BrainService"]
 
 
-class BrainService(AgentOperations):
+class BrainService(AgentOperations, RecorderOperations):
     """Every operation of a base, independent of transport."""

@@ -287,6 +287,59 @@ def build_mcp(
         """
         return perform(lambda: service.create_agent(identity.current(), agent_id, role))
 
+    # -- Recorded procedures -------------------------------------------------------
+
+    @mcp.tool(annotations=_DESTRUCTIVE)
+    def record_procedure(
+        procedure_id: str,
+        title: str,
+        steps: list[dict[str, str]],
+        purpose: str = "",
+        stable: bool = False,
+    ) -> dict[str, Any]:
+        """Record a flow you carried out through a screen, so that other agents can repeat it.
+
+        Use it after a flow worked, not before. It writes a procedure note: the steps in
+        words, and with `stable` also a replay script.
+
+        Args:
+            procedure_id: Id of the procedure: lowercase letters, digits and hyphens.
+            title: How to do it, in one line.
+            steps: What you did, in order. Each step has an `action` (open, click, type,
+                select, press, scroll, wait, assert), a `target` (a URL for open, otherwise
+                what is on the screen), and a `value` or a `variable` where the action takes
+                one. Anything private is a `variable` such as "password", never a value:
+                a typed value that looks private is rejected. At most 30 steps.
+            purpose: What the flow is for and when it applies.
+            stable: Set it only when the flow is repeated and does not change between runs.
+
+        Returns:
+            The note, the commit, the variables a replay must fill in and whether it can be
+            replayed.
+        """
+        return perform(
+            lambda: service.record_procedure(
+                identity.current(), procedure_id, title, steps, purpose=purpose, stable=stable
+            )
+        )
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def get_replay(procedure_id: str) -> dict[str, Any]:
+        """Read the replay script of a procedure recorded as stable.
+
+        Run the steps yourself with your own screen tools, in order. Each variable is filled
+        in from where the value is kept (your vault), never asked of the base. If a step no
+        longer matches the screen, stop, follow the readable steps in `read_note` and record
+        the procedure again.
+
+        Args:
+            procedure_id: Id of the procedure.
+
+        Returns:
+            The steps as data and the list of variables to fill in.
+        """
+        return perform(lambda: service.get_replay(procedure_id))
+
     # -- Tasks -------------------------------------------------------------------
 
     @mcp.tool(annotations=_READ_ONLY)

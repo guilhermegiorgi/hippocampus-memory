@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo.png">
+    <img src="assets/logo-light.png" alt="Hippocampus Memory" width="420">
+  </picture>
+</p>
+
 # Hippocampus Memory
 
 Memória longa e contexto histórico para agentes de IA, em arquivos Markdown, que qualquer agente pode ler e escrever: de código, de atendimento, pessoal ou comercial. A base não depende de ferramenta, de banco de dados nem de índice vetorial. Basta um agente que leia arquivos e procure texto.

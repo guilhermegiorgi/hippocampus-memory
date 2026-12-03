@@ -295,6 +295,53 @@ class HandoffResponse(_Model):
     commit: str | None = None
 
 
+# -- Recorded procedures -------------------------------------------------------
+
+
+class RecordedStep(_Model):
+    """One step of a flow an agent carried out through a screen."""
+
+    action: Literal["open", "click", "type", "select", "press", "scroll", "wait", "assert"]
+    target: str = Field(default="", description="A URL for open; otherwise what is on the screen.")
+    value: str = Field(default="", description="What is typed or chosen, or the key to press.")
+    variable: str = Field(
+        default="",
+        description="Name of a variable that stands for a private value. Never the value.",
+    )
+    expect: str = Field(default="", description="What the screen shows when the step worked.")
+
+
+class ProcedureRecordRequest(_Model):
+    """A flow to record as a procedure."""
+
+    title: str = Field(min_length=1, max_length=300, description="How to do it, in one line.")
+    steps: list[RecordedStep] = Field(min_length=1, max_length=30)
+    purpose: str = Field(default="", description="What the flow is for and when it applies.")
+    stable: bool = Field(
+        default=False, description="Also keep a replay script: the flow is stable and repeated."
+    )
+    aliases: list[str] = Field(default_factory=list)
+
+
+class ProcedureRecordResponse(_Model):
+    """A recorded procedure."""
+
+    note: dict[str, Any]
+    commit: str | None = None
+    variables: list[str]
+    replayable: bool
+
+
+class ReplayResponse(_Model):
+    """The replay script of a procedure. Private values are variables the caller fills in."""
+
+    id: str
+    title: str
+    path: str
+    variables: list[str]
+    steps: list[dict[str, str]]
+
+
 # -- Tasks -------------------------------------------------------------------
 
 

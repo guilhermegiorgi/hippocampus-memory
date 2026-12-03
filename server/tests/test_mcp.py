@@ -23,12 +23,14 @@ TOOLS = [
     "get_backup_status",
     "get_context",
     "get_links",
+    "get_replay",
     "get_timeline",
     "handoff_task",
     "lint",
     "list_agents",
     "list_tasks",
     "read_note",
+    "record_procedure",
     "revoke_agent",
     "set_handoff",
     "sync_backup",
@@ -230,3 +232,20 @@ async def test_the_backup_status_is_available_through_mcp_without_a_remote(
         assert payload(status)["state"] == "off"
         with pytest.raises(ToolError, match="bad_request: no backup remote is configured"):
             await mcp_client.call_tool("sync_backup", {})
+
+
+async def test_the_recording_tools(mcp_client: Client, collaborator: Agent):
+    steps = [
+        {"action": "open", "target": "https://panel.example.com/"},
+        {"action": "type", "target": "the Password field", "variable": "password"},
+    ]
+
+    with acting_as(collaborator):
+        recorded = await mcp_client.call_tool(
+            "record_procedure",
+            {"procedure_id": "panel-login", "title": "Sign in", "steps": steps, "stable": True},
+        )
+        replay = await mcp_client.call_tool("get_replay", {"procedure_id": "panel-login"})
+
+    assert payload(recorded)["variables"] == ["password"]
+    assert payload(replay)["steps"][1]["variable"] == "password"
