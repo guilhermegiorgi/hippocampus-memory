@@ -105,6 +105,18 @@ def register_routes(
     """
     router = APIRouter(prefix=API_PREFIX, tags=["memory"])
 
+    @app.get("/", tags=["service"], summary="Name the service and where to go next.")
+    def root() -> dict[str, Any]:
+        """Answer without a token. A deployment platform often probes this path to tell
+        whether the service is up, so it says the service is here and no more."""
+        return {
+            "service": "Hippocampus Memory",
+            "version": __version__,
+            "health": "/health",
+            "docs": "/docs",
+            "mcp": "/mcp",
+        }
+
     @app.get("/health", tags=["service"], summary="Tell whether the service is running.")
     def health() -> dict[str, Any]:
         """Answer without a token. It reports the version, how many notes the base holds and

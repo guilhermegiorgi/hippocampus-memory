@@ -318,7 +318,9 @@ The operations are the same over REST and over MCP.
 | Push the base to its remote now | `POST /v1/backup/sync` | `sync_backup` | the owner, the curator |
 
 `GET /health` answers without a token and reports the version, the number of
-notes and the state of the backup.
+notes and the state of the backup. `GET /` answers without a token too, naming
+the service and its addresses, so that a platform that probes the root path to
+tell whether the service is up finds it.
 
 ### What a write must satisfy
 

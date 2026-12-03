@@ -25,6 +25,17 @@ MCP_INITIALIZE = {
 MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
 
 
+async def test_the_root_path_names_the_service_without_a_token(client):
+    """A platform probes the root path to tell whether the service is up."""
+    response = await client.get("/", headers=NO_TOKEN)
+
+    assert response.status_code == 200
+    assert response.json()["service"] == "Hippocampus Memory"
+    assert response.json()["health"] == "/health"
+    # Everything else still asks for the token.
+    assert (await client.get("/docs", headers=NO_TOKEN)).status_code == 401
+
+
 async def test_health_answers_without_a_token(client):
     response = await client.get("/health", headers=NO_TOKEN)
 
@@ -161,6 +172,7 @@ async def test_the_api_documentation_lists_every_operation(client):
 
     assert response.status_code == 200
     assert sorted(response.json()["paths"]) == [
+        "/",
         "/health",
         "/v1/agents",
         "/v1/agents/{agent_id}",

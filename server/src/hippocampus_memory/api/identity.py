@@ -63,7 +63,7 @@ class BearerTokenMiddleware:
     """
 
     #: Paths that answer without a token.
-    PUBLIC_PATHS = frozenset({"/health"})
+    PUBLIC_PATHS = frozenset({"/", "/health"})
 
     def __init__(self, app: _Authorizes, store: TokenStore) -> None:
         self.app = app
