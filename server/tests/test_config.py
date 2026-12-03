@@ -1,10 +1,12 @@
 """Tests for the configuration and for putting the pieces together."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 
+import hippocampus_memory.config
 from hippocampus_memory.composition import build_service
 from hippocampus_memory.config import ConfigurationError, Settings
 from hippocampus_memory.domain.errors import StorageError
@@ -132,8 +134,11 @@ def test_an_invalid_agents_declaration_is_a_configuration_error(tmp_path: Path, 
 def test_a_missing_agents_file_is_a_configuration_error(tmp_path: Path):
     settings = Settings(agents_file=tmp_path / "absent.yml")
 
-    with pytest.raises(ConfigurationError, match="cannot read the agents file"):
+    with pytest.raises(ConfigurationError, match="cannot read the agents file") as missing:
         settings.load_agents()
+
+    # The error says how to create the file.
+    assert "role: owner" in str(missing.value.hint)
 
 
 def test_a_base_folder_that_does_not_exist_is_refused(tmp_path: Path):
@@ -155,3 +160,15 @@ def test_the_service_is_built_from_the_settings(tmp_path: Path, monkeypatch: pyt
         assert (tmp_path / "cache/index.sqlite3").is_file()
     finally:
         index.close()
+
+
+def test_env_example_lists_every_variable_of_the_service():
+    """A person runs the service from ``env.example``, so it cannot fall behind the settings."""
+    source = Path(hippocampus_memory.config.__file__).read_text(encoding="utf-8")
+    example = (Path(__file__).parents[1] / "env.example").read_text(encoding="utf-8")
+
+    read = set(re.findall(r'read[a-z_]*\("([A-Z_]+)"', source))
+    listed = set(re.findall(r"HIPPOCAMPUS_([A-Z_]+)", example))
+
+    assert read
+    assert read <= listed

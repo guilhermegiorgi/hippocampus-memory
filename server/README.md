@@ -126,7 +126,9 @@ be fixed in one go.
 
 ## Configuration
 
-Every setting is an environment variable.
+Every setting is an environment variable. [`env.example`](env.example) lists
+them all with their defaults: copy it, fill in what you need and give the copy
+to Docker with `--env-file`.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -435,12 +437,27 @@ that folder is the search index, which is rebuilt at any time.
 
 A `Dockerfile` is included. The base, the agents file and the file of created
 agents stay outside the image, in one folder of the host that is mounted into
-the container:
+the container. The service needs three things in that folder before it starts:
+the guide, a base, and an agents file with at least the owner.
 
 ```console
 $ docker build -t hippocampus-memory server
 $ mkdir -p /srv/hippocampus/base
-$ cp agents.yml /srv/hippocampus/agents.yml
+$ cp AGENTS.md /srv/hippocampus/base/
+$ docker run --rm hippocampus-memory hippocampus token
+hc_...
+$ cat > /srv/hippocampus/agents.yml <<'AGENTS'
+- agent: guilherme
+  role: owner
+  token: <the token printed above>
+AGENTS
+$ sudo chown -R 1000:1000 /srv/hippocampus
+$ docker run --rm -v /srv/hippocampus:/data hippocampus-memory hippocampus init /data/base
+```
+
+Then fill in `/srv/hippocampus/base/index.md` and start the service:
+
+```console
 $ docker run -d --name hippocampus -p 8000:8000 \
     -v /srv/hippocampus:/data \
     hippocampus-memory
@@ -448,7 +465,15 @@ $ docker run -d --name hippocampus -p 8000:8000 \
 
 Inside the container the base is `/data/base`, the agents file is
 `/data/agents.yml`, and the agents created through the service are kept in
-`/data/agents.json`. Five things to keep in mind:
+`/data/agents.json`. No variable needs to be set for this: the image already
+points at those paths. When the service refuses to start with `cannot read the
+agents file /data/agents.yml`, the mounted folder has no `agents.yml`. It never
+starts without it, because it would otherwise reject every request.
+
+To keep a copy of the base on GitHub, put the variables of the backup in a copy
+of [`env.example`](env.example) and give that copy to Docker with `--env-file`.
+The environment file holds tokens, so it stays out of git. Five things to keep
+in mind:
 
 - The container runs as user id 1000, so that the files the service creates in
   the base belong to that user instead of root. The mounted folder has to belong

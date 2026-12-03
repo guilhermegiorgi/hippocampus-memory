@@ -48,6 +48,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return args.handler(args)
     except (ConfigurationError, HippocampusError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
+        hint = getattr(exc, "hint", None)
+        if hint:
+            print(file=sys.stderr)
+            print(hint, file=sys.stderr)
         return 1
 
 

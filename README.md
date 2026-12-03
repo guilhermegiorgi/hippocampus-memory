@@ -102,7 +102,7 @@ As regras das partes por construir estão na seção 9 do guia, para que um agen
 3. Preencha o `index.md`: quem é o dono da base, em que língua e fuso as notas são escritas, quais agentes escrevem nela e o que não pode entrar.
 4. Trabalhe. O agente registra decisões, preferências, frentes, tarefas e o diário conforme o trabalho acontece.
 
-Para usar o serviço de acesso, siga o [README do servidor](server/README.md).
+Para usar o serviço de acesso, siga o [README do servidor](server/README.md). As variáveis de ambiente dele estão listadas, com comentários, em [`server/env.example`](server/env.example).
 
 ## Estado do projeto
 

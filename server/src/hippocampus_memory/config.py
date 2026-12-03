@@ -89,6 +89,19 @@ def _absolute(path: str) -> Path:
     return Path(path).expanduser().absolute()
 
 
+#: What the command line prints when the file of agents cannot be read.
+AGENTS_FILE_HINT = """\
+The file declares each agent with an id, a role and a token. Create it with at
+least the owner:
+
+    - agent: guilherme
+      role: owner
+      token: <the token printed by "hippocampus token">
+
+In a container, the file is agents.yml inside the folder mounted at /data.
+Every variable is listed, with its meaning, in env.example."""
+
+
 class ConfigurationError(ValueError):
     """Raised when the configuration is missing something or contradicts itself.
 
@@ -96,9 +109,13 @@ class ConfigurationError(ValueError):
     never comes up in an unintended state, such as open to everyone.
     """
 
-    def __init__(self, message: str, *, variable: str | None = None) -> None:
-        hint = f" (check {ENV_PREFIX}{variable})" if variable else ""
-        super().__init__(f"{message}{hint}")
+    def __init__(
+        self, message: str, *, variable: str | None = None, hint: str | None = None
+    ) -> None:
+        suffix = f" (check {ENV_PREFIX}{variable})" if variable else ""
+        super().__init__(f"{message}{suffix}")
+        #: What to do about the error, shown by the command line.
+        self.hint = hint
         self.variable = variable
 
 
@@ -261,6 +278,7 @@ class Settings:
                 raise ConfigurationError(
                     f"cannot read the agents file {self.agents_file}: {exc.strerror}",
                     variable="AGENTS_FILE",
+                    hint=AGENTS_FILE_HINT,
                 ) from exc
         elif self.agents_json is not None:
             text = self.agents_json
