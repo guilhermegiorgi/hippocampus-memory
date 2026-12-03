@@ -153,6 +153,38 @@ def build_mcp(
         return perform(lambda: service.get_links(note_id))
 
     @mcp.tool(annotations=_READ_ONLY)
+    def get_graph(
+        note_id: str | None = None,
+        depth: int = 2,
+        types: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Return the notes of the base and the links between them, as nodes and edges.
+
+        Args:
+            note_id: Return only the neighbourhood of this note. Omit it for the whole base.
+            depth: How many links away from `note_id`, from 1 to 6. Links count in both directions.
+            types: Keep only notes of these types.
+
+        Returns:
+            `nodes`, each with id, type, title, path, folder, links_in, links_out and its
+            connected `group`, and `edges`, each with `source` and `target`.
+        """
+        return perform(lambda: service.get_graph(note_id, depth, types))
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def graph_metrics(top: int = 15) -> dict[str, Any]:
+        """Measure where the memory is weak, for curation.
+
+        Args:
+            top: The most entries in each ranked list.
+
+        Returns:
+            `orphans` (notes with no links at all), `hubs` (the most linked notes), `clusters`
+            by type, folder and tag, connected `groups`, and `broken_links`.
+        """
+        return perform(lambda: service.graph_metrics(top))
+
+    @mcp.tool(annotations=_READ_ONLY)
     def get_timeline(
         date_from: str | None = None,
         date_to: str | None = None,

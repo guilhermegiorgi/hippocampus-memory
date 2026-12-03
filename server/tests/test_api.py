@@ -173,6 +173,7 @@ async def test_the_api_documentation_lists_every_operation(client):
     assert response.status_code == 200
     assert sorted(response.json()["paths"]) == [
         "/",
+        "/graph",
         "/health",
         "/v1/agents",
         "/v1/agents/{agent_id}",
@@ -180,6 +181,8 @@ async def test_the_api_documentation_lists_every_operation(client):
         "/v1/backup/sync",
         "/v1/context",
         "/v1/entries",
+        "/v1/graph",
+        "/v1/graph/metrics",
         "/v1/handoff",
         "/v1/lint",
         "/v1/notes/search",

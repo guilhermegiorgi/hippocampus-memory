@@ -330,6 +330,8 @@ The operations are the same over REST and over MCP.
 | Search by words | `GET /v1/notes/search?q=` | `find_notes` | everyone |
 | Read a note | `GET /v1/notes/{id}` | `read_note` | everyone |
 | Follow links in both directions | `GET /v1/notes/{id}/links` | `get_links` | everyone |
+| See the notes and links as a graph | `GET /v1/graph?note=&depth=&type=` | `get_graph` | everyone |
+| Measure orphans, hubs, clusters and broken links | `GET /v1/graph/metrics?top=` | `graph_metrics` | everyone |
 | Read a period of the timeline | `GET /v1/timeline` | `get_timeline` | everyone |
 | Check the whole base | `GET /v1/lint` | `lint` | everyone |
 | Append a dated entry | `POST /v1/entries` | `append_entry` | everyone |
@@ -349,6 +351,35 @@ The operations are the same over REST and over MCP.
 notes and the state of the backup. `GET /` answers without a token too, naming
 the service and its addresses, so that a platform that probes the root path to
 tell whether the service is up finds it.
+
+### The graph
+
+The `[[id]]` links already make a graph: notes are nodes and links are directed
+edges. Only links to notes that exist become edges; a link to an id that does
+not exist is listed as a broken link. The graph is built from the files at the
+moment of the call, and it follows the links in the body of the note.
+
+- `GET /v1/graph` returns `nodes` (id, type, title, path, folder, `links_in`,
+  `links_out`, connected `group`) and `edges` (`source`, `target`). With
+  `note=<id>` it returns only the neighbourhood of that note, within `depth`
+  links (1 to 6, default 2), counting links in both directions, and each node
+  carries its `distance`. `type=` (repeatable) keeps only notes of those types.
+- `GET /v1/graph/metrics` is for curation, over the whole base: `orphans` (notes
+  with no link in either direction), `hubs` (most linked to), `clusters` by type,
+  by folder and by tag (notes, links inside, links that leave, orphans),
+  connected `groups`, and `broken_links`. A cluster by tag uses the `tags` or
+  `domain` fields of the frontmatter, when notes declare them. `top` bounds each
+  ranked list.
+- `GET /graph` opens an interactive view in the browser: a force layout with
+  zoom, drag, search, a filter by type, orphans highlighted, and the metrics in
+  the side panel. The page is one HTML file served by the service, with no build
+  step and no library. It answers without a token because it holds no data: it
+  asks for the token of an agent, keeps it only in that browser tab and reads
+  the graph with it.
+
+Orphans in the daily and conversation notes are expected, because the narrative
+layer points to the reference layer and seldom receives links. Read the
+orphans by type.
 
 ### What a write must satisfy
 
@@ -541,13 +572,13 @@ Each layer depends only on the layers below it.
 
 | Module | Responsibility |
 |---|---|
-| `domain/` | The note format (`notes.py`), the `[[id]]` link syntax (`links.py`), the folder layout and the types of note (`layout.py`), daily entries (`entries.py`), time (`timeutil.py`), agents and their roles (`identity.py`) and the error types (`errors.py`). |
+| `domain/` | The note format (`notes.py`), the `[[id]]` link syntax (`links.py`), the folder layout and the types of note (`layout.py`), daily entries (`entries.py`), the graph and its measures (`graph.py`), time (`timeutil.py`), agents and their roles (`identity.py`) and the error types (`errors.py`). |
 | `storage/` | The base on disk, with atomic writes (`base.py`), git as history (`git.py`), git remotes (`remote.py`), the agents created through the service (`agents.py`) and the derived search index (`search.py`). |
 | `rules/` | The guide as code: credential detection (`secrets.py`), agents, roles and permissions (`auth.py`), the rules of tasks (`tasks.py`), validation of a write (`validation.py`), checking a whole base (`lint.py`) and the loop and rules sent to agents (`digest.py`). |
-| `service/` | The operations, in groups built on shared parts (`base.py`): memory (`memory.py`), tasks (`tasks.py`) and agents (`agents.py`). They know nothing about HTTP or MCP, so they can be embedded in another program. |
+| `service/` | The operations, in groups built on shared parts (`base.py`): memory (`memory.py`), the graph of links (`graph.py`), tasks (`tasks.py`) and agents (`agents.py`). They know nothing about HTTP or MCP, so they can be embedded in another program. |
 | `backup.py` | The sync that pushes the base to its remote on its own, and reports how it stands. |
 | `config.py`, `composition.py`, `bootstrap.py` | Settings from the environment, putting the pieces together, and creating a new base. |
-| `api/` | The adapters: REST (`http.py`), MCP (`mcp.py`), authentication and the identity of the caller (`identity.py`), the JSON shapes (`schemas.py`), the OAuth endpoints for hosted MCP clients (`oauth.py`) and the application factory (`app.py`). |
+| `api/` | The adapters: REST (`http.py`), MCP (`mcp.py`), authentication and the identity of the caller (`identity.py`), the graph page (`graph_page.py`), the JSON shapes (`schemas.py`), the OAuth endpoints for hosted MCP clients (`oauth.py`) and the application factory (`app.py`). |
 | `storage/oauth.py` | The OAuth clients and grants, in one JSON file with digests only, like the agents created through the service. |
 | `cli.py` | The command line: `init`, `token`, `lint`, `reindex`, `serve` and `backup`. |
 | `Dockerfile`, `docker-entrypoint.sh` | The image of the service, and what it does before starting: it refuses a data folder it cannot write to, and creates a base in an empty one. |
@@ -579,7 +610,7 @@ git sends to a remote.
 
 - Deleting, merging or renaming a note through the service. The guide asks for
   these to be deliberate, so they are left to the curator working on the files.
-- A web interface. A dashboard reads `GET /v1/tasks`; none is included.
+- A web interface for editing. The only page is the read-only graph at `/graph`. A dashboard reads `GET /v1/tasks`; none is included.
 - Bringing in the sessions of agents and the events of a git repository on its
   own.
 - Proposals of the curator that the owner accepts or undoes.
