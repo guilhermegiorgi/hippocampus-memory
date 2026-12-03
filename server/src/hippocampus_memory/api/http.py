@@ -21,10 +21,10 @@ Status   Error code             Meaning
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, FastAPI, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from .. import __version__
 from ..backup import BackupSync, no_backup
@@ -40,6 +40,7 @@ from ..domain.errors import (
 )
 from ..domain.identity import Role
 from ..service import BrainService
+from .graph_page import GRAPH_PAGE
 from .identity import RequestIdentity
 from .schemas import (
     AgentCreatedResponse,
@@ -120,6 +121,24 @@ def register_routes(
             "mcp": "/mcp",
         }
 
+    @app.get(
+        "/graph",
+        tags=["service"],
+        summary="Open the graph of the base in a browser.",
+        response_class=HTMLResponse,
+    )
+    def graph_page() -> HTMLResponse:
+        """Serve the page without a token: it holds no data. The page asks for a token and
+        reads the graph from ``/v1/graph`` with it."""
+        return HTMLResponse(
+            GRAPH_PAGE,
+            headers={
+                "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline';"
+                " style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+                "Cache-Control": "no-store",
+            },
+        )
+
     @app.get("/health", tags=["service"], summary="Tell whether the service is running.")
     def health() -> dict[str, Any]:
         """Answer without a token. It reports the version, how many notes the base holds and
@@ -174,6 +193,37 @@ def register_routes(
     def get_links(note_id: str) -> dict[str, Any]:
         """Return the notes the note points to and the notes that point to it."""
         return service.get_links(note_id)
+
+    @router.get(
+        "/graph",
+        response_model=dict[str, Any],
+        summary="Return the notes and the links between them, as a graph.",
+    )
+    def get_graph(
+        note: str | None = Query(
+            default=None, description="Return only the neighbourhood of this note."
+        ),
+        depth: int = Query(default=2, description="How many links away, from 1 to 6."),
+        note_type: Annotated[
+            list[str] | None, Query(alias="type", description="Keep only notes of these types.")
+        ] = None,
+    ) -> dict[str, Any]:
+        """Return nodes and directed edges. Without ``note`` the answer is the whole base. With
+        it, the answer is the notes within ``depth`` links of that note, in both directions.
+        Only links to notes that exist become edges."""
+        return service.get_graph(note, depth, note_type)
+
+    @router.get(
+        "/graph/metrics",
+        response_model=dict[str, Any],
+        summary="Measure where the memory is weak: orphans, hubs, clusters, broken links.",
+    )
+    def graph_metrics(
+        top: int = Query(default=15, description="Most entries in each ranked list."),
+    ) -> dict[str, Any]:
+        """Report the orphan notes, the most linked notes (hubs), how notes cluster by type,
+        folder and tag, the connected groups and the links to notes that do not exist."""
+        return service.graph_metrics(top)
 
     @router.get(
         "/timeline",

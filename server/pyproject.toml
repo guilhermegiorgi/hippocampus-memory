@@ -46,6 +46,8 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.ruff.lint.per-file-ignores]
 # The rules digest is prose sent to agents; its sentences are kept on one line each.
 "src/hippocampus_memory/rules/digest.py" = ["E501"]
+# The graph page is one HTML file kept as a string, so it ships with the package.
+"src/hippocampus_memory/api/graph_page.py" = ["E501"]
 
 [dependency-groups]
 dev = []
