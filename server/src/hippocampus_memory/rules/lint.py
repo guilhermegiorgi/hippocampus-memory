@@ -105,7 +105,8 @@ def lint_note(note: Note, base: BrainBase, known_ids: frozenset[str]) -> list[Is
                 Issue(
                     "note-large",
                     f"the note has {note.size_bytes} bytes, above the {spec.max_bytes}"
-                    " of its reference size; consider splitting it by subject",
+                    " of its reference size; see section 9 of the guide: split it by"
+                    " subject, or summarize its oldest dated blocks",
                     None,
                     path,
                 )
