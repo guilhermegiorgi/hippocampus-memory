@@ -76,7 +76,7 @@ Os arquivos da raiz não são notas. `AGENTS.md` é este guia. Toda ferramenta q
 | `knowledge/decisions/` | O que foi decidido, e o que foi descartado? | até 3 KB |
 | `knowledge/procedures/` | Como se faz? | até 3 KB |
 | `knowledge/preferences/` | Como a pessoa quer que as coisas sejam feitas? | até 3 KB |
-| `knowledge/research/` | O que se estudou a fundo, e com que confiança? | até 4 KB |
+| `knowledge/research/` | O que se estudou a fundo, e com que confiança? | até 16 KB |
 | `workstreams/` | O que está em movimento, e em que ponto está? | 2 KB, e cresce com o histórico |
 | `workstreams/tasks/` | O que há para fazer, quem faz e em que ponto está? | até 2 KB |
 | `workstreams/cases/` | O que aconteceu com esta ocorrência, e como se resolveu? | até 2 KB |
@@ -84,7 +84,7 @@ Os arquivos da raiz não são notas. `AGENTS.md` é este guia. Toda ferramenta q
 | `timeline/monthly/` | O que mudou em tal mês? | até 3 KB |
 | `comms/chat/` | O que foi dito numa conversa? | até 3 KB |
 
-O tamanho de referência não é um limite. Uma nota passa dele por duas razões legítimas: uma frente acumula histórico, ou uma decisão funciona como registro contínuo, que recebe uma entrada nova a cada rodada do mesmo assunto. Nos demais casos, uma nota que cresceu está misturando assuntos e deve ser dividida (seção 9).
+O tamanho de referência não é um limite. Uma nota passa dele por duas razões legítimas: uma frente acumula histórico, ou uma decisão funciona como registro contínuo, que recebe uma entrada nova a cada rodada do mesmo assunto. Nos demais casos, uma nota que cresceu está misturando assuntos e deve ser dividida (seção 9). A pesquisa é a nota mais larga da base porque o formato pede: a síntese, as fontes uma por linha com o endereço de cada uma, o grau de confiança e o que ficou em aberto. Quando nem 16 KB bastam, o estudo em si não é nota: fica fora da base como documento, e a nota é a destilação que aponta para ele (seção 7).
 
 ## 3. Anatomia de uma nota
 

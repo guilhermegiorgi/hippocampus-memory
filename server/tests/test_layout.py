@@ -224,3 +224,18 @@ def test_research_is_a_type_whose_folder_appears_only_with_the_first_note(tmp_pa
         "knowledge/research/soja-2027.md"
     )
     assert "research" in layout.types
+
+
+def test_research_is_the_widest_note_of_the_base():
+    """The format asks for sources one per line, so the note is long by design.
+
+    The reference size is also what the guide's table promises: the two are
+    read together, and a note of the size the guide allows must not be linted.
+    """
+    layout = Layout.default()
+    research = layout.get("research")
+
+    assert research is not None
+    assert research.max_bytes == 16384
+    others = [layout.get(name) for name in layout.types if name != "research"]
+    assert research.max_bytes > max(spec.max_bytes for spec in others if spec)
