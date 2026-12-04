@@ -451,6 +451,7 @@ The operations are the same over REST and over MCP.
 | Send a direct message to another agent | `POST /v1/inbox` | `send_message` | everyone |
 | Read your own inbox | `GET /v1/inbox?status=unread\|all` | `list_inbox` | everyone, each its own |
 | Mark your messages as read | `POST /v1/inbox/read` | `mark_messages_read` | everyone, each its own |
+| Read every agent's inbox, without marking it | `GET /v1/inbox/all?status=unread\|all&to=<agent>` | — | owner |
 | What changed since a cursor | `GET /v1/changes?since=&limit=&scope=` | `list_changes` | everyone; a message, its recipient |
 | Say which of your sessions are alive | `PUT /v1/presence` | — | everyone, each its own |
 | The sessions alive right now | `GET /v1/presence?scope=` | `get_presence` | everyone |
@@ -479,8 +480,12 @@ A message has an id, a sender (`from`), a recipient (`to`), a text of up to
 4000 characters, the time it was sent and whether it was read. Any role may send
 to any active agent but itself. A text that looks like a credential is refused,
 as in a note. Each agent lists and marks only its own inbox, as the agent its
-token belongs to: there is no way to read another agent's messages, not even for
-the owner. Listing does not mark as read. `GET /v1/context` carries
+token belongs to. The one exception is the owner, who may read every inbox with
+`GET /v1/inbox/all` to see whether the agents keep up or something sits unread:
+it returns the messages and one line per agent with how many wait, since when
+the oldest waits and when it last read one. That route only reads: it marks
+nothing, the caller's project filters nothing, and every other role gets 403.
+Listing does not mark as read. `GET /v1/context` carries
 `inbox_unread`, so an agent that starts a session by reading its context learns
 that something waits.
 

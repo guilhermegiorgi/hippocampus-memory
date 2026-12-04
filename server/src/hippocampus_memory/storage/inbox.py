@@ -118,6 +118,11 @@ class InboxStore:
                 if message.recipient == agent_id and not (unread_only and message.is_read)
             ]
 
+    def every_message(self) -> list[Message]:
+        """Return every message kept, to any agent, oldest first."""
+        with self._lock:
+            return list(self._messages)
+
     def unread_count(self, agent_id: str) -> int:
         """Return how many messages to ``agent_id`` are still unread."""
         return len(self.for_recipient(agent_id, unread_only=True))

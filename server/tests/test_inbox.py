@@ -11,6 +11,7 @@ from hippocampus_memory.domain.errors import (
     BadRequestError,
     InvalidContentError,
     NotFoundError,
+    PermissionDeniedError,
 )
 from hippocampus_memory.domain.timeutil import FixedClock
 from hippocampus_memory.rules.auth import Agent
@@ -210,6 +211,93 @@ def test_the_context_tells_how_many_messages_wait(
     assert service.get_context(agent=owner)["inbox_unread"] == 0
 
 
+def test_the_owner_sees_every_inbox_without_marking_anything(
+    service: BrainService, owner: Agent, collaborator: Agent
+):
+    first = service.send_message(owner, "support-bot", "One.")["message"]["id"]
+    service.send_message(owner, "support-bot", "Two.")
+    service.send_message(collaborator, "guilherme", "Three.")
+    service.send_message(collaborator, "guilherme", "Four.")
+    service.mark_messages_read(collaborator, [first])
+
+    seen = service.list_all_inboxes(owner)
+
+    assert [m["body"] for m in seen["messages"]] == ["Two.", "Three.", "Four."]
+    assert seen["count"] == 3
+    assert seen["truncated"] is False
+    # The agent with the most unread comes first.
+    assert seen["agents"] == [
+        {
+            "agent": "guilherme",
+            "unread": 2,
+            "oldest_unread_at": "2026-12-03T14:05:00-04:00",
+            "last_read_at": None,
+        },
+        {
+            "agent": "support-bot",
+            "unread": 1,
+            "oldest_unread_at": "2026-12-03T14:05:00-04:00",
+            "last_read_at": "2026-12-03T14:05:00-04:00",
+        },
+    ]
+    # Reading every inbox marks nothing, not even the owner's own messages.
+    assert service.list_inbox(collaborator)["unread"] == 1
+    assert service.list_inbox(owner)["unread"] == 2
+
+
+def test_the_owner_filters_every_inbox_by_status_agent_and_limit(
+    service: BrainService, owner: Agent, collaborator: Agent
+):
+    first = service.send_message(owner, "support-bot", "One.")["message"]["id"]
+    service.send_message(owner, "support-bot", "Two.")
+    service.send_message(collaborator, "guilherme", "Three.")
+    service.mark_messages_read(collaborator, [first])
+
+    everything = service.list_all_inboxes(owner, "all", to="support-bot")
+    assert [(m["body"], m["read"]) for m in everything["messages"]] == [
+        ("One.", True),
+        ("Two.", False),
+    ]
+    assert [line["agent"] for line in everything["agents"]] == ["support-bot"]
+
+    first_page = service.list_all_inboxes(owner, "all", limit=1)
+    assert [m["body"] for m in first_page["messages"]] == ["One."]
+    assert first_page["truncated"] is True
+
+    assert service.list_all_inboxes(owner, to="nobody") == {
+        "messages": [],
+        "count": 0,
+        "agents": [],
+        "truncated": False,
+    }
+    with pytest.raises(BadRequestError, match="invalid status"):
+        service.list_all_inboxes(owner, "sent")
+    with pytest.raises(BadRequestError, match="limit"):
+        service.list_all_inboxes(owner, limit=0)
+
+
+def test_only_the_owner_reads_every_inbox(
+    service: BrainService, owner: Agent, curator: Agent, collaborator: Agent
+):
+    service.send_message(owner, "support-bot", "For you.")
+
+    for agent in (curator, collaborator):
+        with pytest.raises(PermissionDeniedError, match="only the owner"):
+            service.list_all_inboxes(agent)
+    assert service.list_inbox(collaborator)["unread"] == 1
+
+
+def test_the_session_scope_does_not_hide_messages_from_the_owner(
+    service: BrainService, owner: Agent, collaborator: Agent
+):
+    service.send_message(owner, "support-bot", "About the shop.", scope="/repos/shop")
+    service.send_message(owner, "support-bot", "About the site.", scope="/repos/site")
+
+    seen = service.list_all_inboxes(owner)
+
+    assert [m["scope"] for m in seen["messages"]] == ["/repos/shop", "/repos/site"]
+
+
 # -- REST ------------------------------------------------------------------------------
 
 
@@ -267,3 +355,27 @@ async def test_the_message_does_not_reach_the_graph_over_rest(client):
     metrics = (await client.get("/v1/graph/metrics")).json()
     assert metrics == (await client.get("/v1/graph/metrics")).json()
     assert (await client.get("/v1/notes/index/links")).json()["incoming"] == []
+
+
+@pytest.mark.anyio
+async def test_the_rest_route_shows_every_inbox_to_the_owner_only(client):
+    sent = await client.post("/v1/inbox", json={"to": "support-bot", "body": "Check the job."})
+    message_id = sent.json()["message"]["id"]
+
+    seen = await client.get("/v1/inbox/all")
+    assert seen.status_code == 200
+    assert [m["id"] for m in seen.json()["messages"]] == [message_id]
+    assert seen.json()["agents"][0]["agent"] == "support-bot"
+    assert seen.json()["agents"][0]["unread"] == 1
+    assert seen.json()["truncated"] is False
+
+    narrowed = await client.get("/v1/inbox/all", params={"to": "guilherme", "status": "all"})
+    assert narrowed.json()["messages"] == []
+
+    refused = await client.get("/v1/inbox/all", headers=AS_COLLABORATOR)
+    assert refused.status_code == 403
+    assert refused.json()["error"]["code"] == "permission_denied"
+
+    # The owner looking marks nothing for the recipient.
+    theirs = await client.get("/v1/inbox", headers=AS_COLLABORATOR)
+    assert theirs.json()["unread"] == 1

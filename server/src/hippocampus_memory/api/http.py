@@ -51,6 +51,7 @@ from .schemas import (
     AgentCreateRequest,
     AgentListResponse,
     AgentRevokedResponse,
+    AllInboxesResponse,
     BackupStatus,
     ChangesResponse,
     ContextResponse,
@@ -466,6 +467,21 @@ def register_routes(
         """Return the messages sent to the caller, oldest first. Each agent reads only its
         own inbox. Reading does not mark anything: use ``POST /v1/inbox/read``."""
         return service.list_inbox(identity.current(), status, limit, identity.scope())
+
+    @inbox.get(
+        "/inbox/all",
+        response_model=AllInboxesResponse,
+        summary="Read the inboxes of every agent (owner only).",
+    )
+    def list_all_inboxes(
+        status: str = Query(default="unread", description="unread or all."),
+        limit: int = Query(default=200, ge=1, description="Most messages to return."),
+        to: str | None = Query(default=None, description="Only the messages to this agent."),
+    ) -> dict[str, Any]:
+        """Return the messages waiting in every agent's inbox, oldest first, and one line per
+        agent with how many wait and since when. Only the owner may call it. It only reads:
+        nothing is marked as read, and the caller's project does not filter the result."""
+        return service.list_all_inboxes(identity.current(), status, limit, to)
 
     @inbox.post(
         "/inbox/read",

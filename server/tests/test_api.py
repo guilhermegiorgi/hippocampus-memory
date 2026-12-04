@@ -189,6 +189,7 @@ async def test_the_api_documentation_lists_every_operation(client):
         "/v1/graph/metrics",
         "/v1/handoff",
         "/v1/inbox",
+        "/v1/inbox/all",
         "/v1/inbox/read",
         "/v1/lint",
         "/v1/notes/search",
