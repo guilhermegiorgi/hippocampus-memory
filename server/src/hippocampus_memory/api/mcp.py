@@ -654,8 +654,9 @@ def build_mcp(
             scope: The project the task belongs to, as a path. It wins over the `repos` of
                 its workstream, and it is how a task that already exists is addressed to
                 one project. An empty text removes it, and the task follows its workstream
-                again. Only the people who may change the task may change this, so a
-                session cannot move another session's task out of its sight.
+                again. Only whoever may change the task may change this; say it on purpose,
+                because a task sent to another project leaves the list of the session
+                working on it.
 
         Returns:
             The task as written, the dated entry added to it and the git commit, if any.

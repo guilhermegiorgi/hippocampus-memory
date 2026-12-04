@@ -303,14 +303,17 @@ def test_an_empty_project_puts_the_task_back_under_its_workstream(
     assert [task["id"] for task in service.list_tasks(scope=OTHER)["other_scopes"]] == ["ship-acme"]
 
 
-def test_a_session_cannot_move_another_session_s_task_out_of_its_sight(
+def test_an_agent_that_does_not_hold_a_task_cannot_move_it_out_of_sight(
     service: BrainService, owner: Agent, collaborator: Agent
 ):
     """The point of the whole feature, turned against it.
 
-    Changing the project of a task is how it is hidden from the session that
-    holds it. It therefore obeys the rule that already governs status and
-    assignee, and is not a wider power than those.
+    Changing the project of a task is how it is hidden from whoever holds it.
+    It therefore obeys the rule that already governs status and assignee, and
+    is not a wider power than those. Note what this does *not* cover: sessions
+    that share a token are one agent to this check, so one of them can
+    re-address the work of another. What keeps them apart is that the value is
+    never read from the session's header, and that the change is written down.
     """
     service.create_task(owner, "not-yours", "Held by someone else", assignee=owner.id)
 
@@ -326,3 +329,26 @@ def test_a_project_that_is_not_a_short_line_is_refused(service: BrainService, ow
 
     with pytest.raises(BadRequestError):
         service.update_task(owner, "paint-it", scope="x" * 500)
+
+
+def test_a_note_on_a_task_leaves_its_project_exactly_as_it_was(service: BrainService, owner: Agent):
+    """Every update rewrites the frontmatter, so silence has to mean silence.
+
+    A scope written by hand may be a list, as ``repos`` is on a workstream.
+    Reading it back as text to rewrite it would flatten it into the printed
+    form of a list, and the task would quietly stop matching its project.
+    """
+    service.create_task(owner, "paint-it", "Paint it")
+    service.write_note(
+        owner,
+        "paint-it",
+        "task",
+        "# Paint it\n\nPaint it.\n\n**Done when:** painted.",
+        fields={"status": "open", "scope": [ONE, OTHER]},
+    )
+
+    service.update_task(owner, "paint-it", note="Still going.")
+
+    assert service.read_note("paint-it")["frontmatter"]["scope"] == [ONE, OTHER]
+    assert [task["id"] for task in service.list_tasks(scope=ONE)["tasks"]] == ["paint-it"]
+    assert [task["id"] for task in service.list_tasks(scope=OTHER)["tasks"]] == ["paint-it"]

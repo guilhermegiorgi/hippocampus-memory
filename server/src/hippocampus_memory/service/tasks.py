@@ -241,11 +241,14 @@ class TaskOperations(ServiceCore):
         ``persona`` or ``scope`` given as an empty text removes the value. Every
         change is one dated entry on the task.
 
-        ``scope`` is the project the task belongs to, and it is changed here by
-        the same people who may change the rest, and no one else: a session
-        cannot move another session's task out of its sight. It is the only way
-        to address a task that already exists, since the project it inherits
-        from its workstream is written on the workstream, not on the task.
+        ``scope`` is the project the task belongs to. It is the only way to
+        address a task that already exists, since the project it inherits from
+        its workstream is written on the workstream, not on the task. It is
+        changed by whoever may change the rest of the task, and by no one else.
+        Sessions that share a token are one agent, so one of them can re-address
+        the work of another: what protects them from each other is that the
+        value is never taken from the session's header, only from the call, and
+        that the change is written on the task as a dated entry.
         """
         note_text = (note or "").strip()
         with self._lock:
@@ -307,18 +310,21 @@ class TaskOperations(ServiceCore):
                     changes.append(f"persona: {task.persona or 'none'} → {new_persona or 'none'}")
             fields["persona"] = new_persona
 
-            new_scope = _field(task, "scope")
             if scope is not None:
+                # Only when the call says so: `fields` carries the frontmatter
+                # as it was written, and a scope set by hand may be a list,
+                # which reading it as text would flatten into nonsense.
                 new_scope = self._check_scope(scope)
                 if new_scope != _field(task, "scope"):
                     changes.append(
                         f"scope: {_field(task, 'scope') or 'none'} → {new_scope or 'none'}"
                     )
-            fields["scope"] = new_scope
+                fields["scope"] = new_scope
 
             if not changes and not note_text:
                 raise BadRequestError(
-                    "nothing to change: give a status, an assignee, a due date or a note"
+                    "nothing to change: give a status, an assignee, a due date, a persona,"
+                    " a project or a note"
                 )
             entry_text = "; ".join(changes) + (f" — {note_text}" if note_text else "")
             self._reject(validate_text(entry_text, self._known_ids(), self.limits.max_entry_bytes))
@@ -505,7 +511,11 @@ class TaskOperations(ServiceCore):
         will do it, and may know no paths — a curator assigning work sends no
         scope and would otherwise leave every task unaddressed.
         """
-        own = read_scopes(_field(task, "scope"))
+        # The raw field, not `_field`: a scope written by hand may be a list,
+        # as `repos` is, and reading it as text would turn it into the printed
+        # form of a list, which matches no project at all. `read_scopes` takes
+        # a text or a list, which is what it was written for.
+        own = read_scopes(task.frontmatter.get("scope"))
         if own:
             return own
         owner = _field(task, "workstream")
