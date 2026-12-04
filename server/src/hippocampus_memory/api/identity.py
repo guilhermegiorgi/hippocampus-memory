@@ -258,15 +258,6 @@ class RequestIdentity:
             return None
         return normalize_scope(headers.get(SCOPE_HEADER.lower()))
 
-    def scope_for(self, given: str | None) -> str | None:
-        """Return the project of a call: what it asked for, or the connection's.
-
-        A task created by a session belongs, unless told otherwise, to the
-        project that session is working on. This is how most tasks get a
-        project at all: nobody has to remember.
-        """
-        return self.scope() if given is None else given
-
     def persona_for(self, given: str | None) -> str | None:
         """Return the persona of a call: what it asked for, or the connection's.
 

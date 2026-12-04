@@ -299,8 +299,12 @@ X-Hippocampus-Scope: /srv/acme
   This is what makes routing work: the agent that assigns a task is often not
   the one that will do it, and may know roles rather than paths. A task may
   name a `scope` of its own, which wins.
-- **A task created by a session belongs to that session's project**, unless it
-  says otherwise. Nobody has to remember.
+- **Three things can say which project a task belongs to, read in this order.**
+  What the call states wins. Failing that, the `repos` of its workstream.
+  Last, the project of the session that created it — only when the workstream
+  declares none. Where an agent is sitting is weak evidence next to what a
+  workstream says about itself: letting it win would address the task to
+  whoever typed it rather than to whoever the work belongs to.
 - **A message says its project on purpose**, with `scope` on `send_message`,
   and never takes it from the sender: the project of the sender is not the
   project of the reader.

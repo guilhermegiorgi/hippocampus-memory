@@ -379,9 +379,10 @@ class TaskCreateRequest(_Model):
     due: str | None = Field(default=None, description="Due date, YYYY-MM-DD.")
     scope: str | None = Field(
         default=None,
-        description="The project the task belongs to, as a path. Left out, the task takes the"
-        " scope of the connection, and failing that the repos of its workstream. It routes which"
-        " session is shown the task; it grants nothing.",
+        description="The project the task belongs to, as a path, which wins over everything"
+        " else. Left out, the task takes the repos of its workstream, and only when the"
+        " workstream declares none does it fall back to the project of your session. It"
+        " routes which session is shown the task; it grants nothing.",
     )
 
 

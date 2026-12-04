@@ -105,7 +105,7 @@ Toda nota tem frontmatter, um título e um corpo.
 | `contradicts` | fatos e decisões | Os `id` das notas com que esta diverge, enquanto a pessoa dona não decide qual prevalece. |
 | `channel`, `date`, `participants` | conversas | Canal, data e participantes da conversa. |
 | `repos` | frentes | Os caminhos dos projetos a que a frente se refere. Uma tarefa sem caminho próprio herda estes. |
-| `scope` | tarefas | O caminho do projeto a que a tarefa pertence, quando é só um. |
+| `scope` | tarefas | O caminho do projeto a que a tarefa pertence, quando é só um. Vence o `repos` da frente. |
 | `repo`, `url`, `domain`, `email`, `phone`, `issue` | entidades e casos | Identificadores do objeto, separados do texto. |
 
 No corpo:

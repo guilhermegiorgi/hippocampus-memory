@@ -600,8 +600,9 @@ def build_mcp(
             persona: The function the task is declared under, such as "marketing": a short
                 text on one line, which you declare and the service does not check. Tasks
                 are then listed with the `persona` of `list_tasks`.
-            scope: The project the task belongs to, as a path. Left out, the task takes the
-                project of your session, and failing that the `repos` of its workstream.
+            scope: The project the task belongs to, as a path, which wins over everything
+                else. Left out, the task takes the `repos` of its workstream, and only when
+                the workstream declares none does it fall back to the project of your session.
 
         Returns:
             The task as written and the git commit, if any.
@@ -617,7 +618,8 @@ def build_mcp(
                 assignee=assignee,
                 due=due,
                 persona=identity.persona_for(persona),
-                scope=identity.scope_for(scope),
+                scope=scope,
+                session_scope=identity.scope(),
             )
         )
 

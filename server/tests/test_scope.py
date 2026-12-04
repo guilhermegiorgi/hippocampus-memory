@@ -193,3 +193,55 @@ def test_a_scope_that_is_not_a_scope_is_refused(service: BrainService, owner: Ag
     """A misconfigured client should be loud, not quietly unrouted."""
     with pytest.raises(Exception, match="scope"):
         service.create_task(owner, "bad", "Bad", scope="two\nlines")
+
+
+def test_what_a_workstream_says_about_itself_outranks_where_the_task_was_typed(
+    service: BrainService, owner: Agent
+):
+    """Otherwise the incident comes back by another road.
+
+    A session working in one project opens a task in a workstream that belongs
+    to another: a dashboard pane filing work for the service it watches. If
+    the window it was typed in won, the task would be stamped with the wrong
+    project and reach the wrong session — and, being the task's own scope, it
+    would outrank the workstream for good.
+    """
+    plan(service, owner, "acme-rollout", [ONE])
+
+    service.create_task(
+        owner, "filed-elsewhere", "File it", workstream="acme-rollout", session_scope=OTHER
+    )
+
+    listed = service.list_tasks(scope=ONE)
+    assert [task["id"] for task in listed["tasks"]] == ["filed-elsewhere"]
+    assert service.list_tasks(scope=OTHER)["other_scopes"][0]["id"] == "filed-elsewhere"
+
+
+def test_the_project_of_the_session_is_used_when_nothing_better_says_otherwise(
+    service: BrainService, owner: Agent
+):
+    """A task with no workstream, or one that declares no repos, has no other signal."""
+    plan(service, owner, "silent-plan", [])
+
+    service.create_task(owner, "standalone", "On its own", session_scope=ONE)
+    service.create_task(
+        owner, "no-repos", "In a quiet plan", workstream="silent-plan", session_scope=ONE
+    )
+
+    here = {task["id"] for task in service.list_tasks(scope=ONE)["tasks"]}
+    assert here == {"standalone", "no-repos"}
+    assert [task["id"] for task in service.list_tasks(scope=OTHER)["other_scopes"]] == [
+        "no-repos",
+        "standalone",
+    ]
+
+
+def test_what_the_caller_states_outranks_everything(service: BrainService, owner: Agent):
+    """The explicit scope is the one place where the caller overrules the workstream."""
+    plan(service, owner, "acme-rollout", [ONE])
+
+    service.create_task(
+        owner, "stated", "Stated", workstream="acme-rollout", scope=OTHER, session_scope=ONE
+    )
+
+    assert [task["id"] for task in service.list_tasks(scope=OTHER)["tasks"]] == ["stated"]

@@ -393,7 +393,8 @@ def register_routes(
             assignee=payload.assignee,
             due=payload.due,
             persona=identity.persona_for(payload.persona),
-            scope=identity.scope_for(payload.scope),
+            scope=payload.scope,
+            session_scope=identity.scope(),
         )
 
     @tasks.patch(

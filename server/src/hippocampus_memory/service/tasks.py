@@ -141,6 +141,7 @@ class TaskOperations(ServiceCore):
         due: str | None = None,
         persona: str | None = None,
         scope: str | None = None,
+        session_scope: str | None = None,
     ) -> dict[str, Any]:
         """Create a task and return it. Every role may create a task.
 
@@ -148,10 +149,17 @@ class TaskOperations(ServiceCore):
         for whom and why; ``done_when`` says how one tells it is finished.
         ``workstream`` is the id of the workstream the task belongs to, when
         there is one. ``persona`` is the function the task is declared under,
-        which the agent gives and the service does not check. ``scope`` is the
-        project the task belongs to; left out, the task takes the ``repos`` of
-        its workstream, so that work assigned by an agent that knows no paths
-        still reaches the right session. A new task is
+        which the agent gives and the service does not check.
+
+        Three things can say which project a task belongs to, and they are
+        read in this order. ``scope`` is what the caller stated, and it always
+        wins. Failing that, the task takes the ``repos`` of its workstream, so
+        that work assigned by an agent that knows no paths still reaches the
+        right session. ``session_scope``, the project the caller happens to be
+        working in, is only the last resort: where an agent is sitting is weak
+        evidence next to what a workstream declares about itself, and letting
+        it win would address a task to whoever typed it rather than to whoever
+        the work belongs to. A new task is
         ``open``.
         """
         title = " ".join((title or "").split())
@@ -185,7 +193,7 @@ class TaskOperations(ServiceCore):
                 fields["due"] = due_date
             if persona_name:
                 fields["persona"] = persona_name
-            declared = self._check_scope(scope)
+            declared = self._check_scope(scope) or self._inherited_scope(session_scope, workstream)
             if declared:
                 fields["scope"] = declared
             self._reject(
@@ -451,6 +459,26 @@ class TaskOperations(ServiceCore):
     def _tasks(self) -> list[Note]:
         """Read every task of the base. Call inside the lock."""
         return [self.base.load(meta.relative_path) for meta in self.index.all("task")]
+
+    def _inherited_scope(self, session_scope: str | None, workstream: str | None) -> str | None:
+        """Return the caller's own project, but only when nothing better says otherwise.
+
+        A workstream that declares ``repos`` has already said where its work
+        belongs, and it knows better than the window the task was typed in.
+        Taking the caller's project here would stamp the task with the wrong
+        one and send it to the wrong session — the very failure the scope was
+        added to prevent, arriving by another road.
+        """
+        declared = self._check_scope(session_scope)
+        if declared is None:
+            return None
+        if workstream:
+            meta = self.index.resolve(workstream)
+            if meta is not None and read_scopes(
+                self.base.load(meta.relative_path).frontmatter.get("repos")
+            ):
+                return None
+        return declared
 
     def scopes_of_task(self, task: Note, repos: Mapping[str, list[str]] | None = None) -> list[str]:
         """Return the projects a task belongs to.
