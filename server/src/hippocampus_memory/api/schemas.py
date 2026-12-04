@@ -496,6 +496,99 @@ class MessagesReadResponse(_Model):
     unread: int
 
 
+# -- Documents ---------------------------------------------------------------
+
+
+class DocumentIngestRequest(_Model):
+    """A document to store so that it can be searched by meaning."""
+
+    text: str | None = Field(
+        default=None,
+        description="The whole document. The service cuts it into chunks at the paragraphs."
+        " Give this or chunks, not both.",
+    )
+    chunks: list[str] | None = Field(
+        default=None,
+        description="The chunks, when the caller already cut the document, as a PDF reader"
+        " or a table does. Give this or text, not both.",
+    )
+    title: str | None = Field(default=None, description="What the document is called.")
+    source: str | None = Field(
+        default=None,
+        description="Where the document itself lives: a path, an address, a shelf. The raw"
+        " file is never stored here.",
+    )
+    note: str | None = Field(
+        default=None,
+        description="Id of the note that distils this document, when there is one. It must"
+        " be a note that exists.",
+    )
+
+
+class DocumentRecord(_Model):
+    """A document that was ingested, without its chunks."""
+
+    document: str
+    title: str | None = None
+    source: str | None = None
+    note: str | None = None
+    agent: str = Field(description="Id of the agent that ingested it.")
+    provider: str
+    model: str
+    dimensions: int
+    chunks: int
+    ingested_at: str
+
+
+class DocumentIngestedResponse(_Model):
+    """The document as it was stored."""
+
+    document: DocumentRecord
+
+
+class DocumentChunk(_Model):
+    """One chunk that answers a query."""
+
+    document: str
+    position: int = Field(description="Where the chunk sits in the document, counting from 0.")
+    text: str
+    title: str | None = None
+    source: str | None = None
+    note: str | None = None
+    score: float = Field(
+        description="How close it is to the query, from -1 to 1. Higher is closer."
+    )
+
+
+class DocumentSearchResponse(_Model):
+    """The passages that answer a query."""
+
+    query: str
+    provider: str
+    model: str = Field(
+        description="Only chunks embedded by this provider and this model were compared."
+    )
+    hits: list[DocumentChunk]
+    count: int
+
+
+class DocumentListResponse(_Model):
+    """The documents that were ingested."""
+
+    documents: list[DocumentRecord]
+    count: int
+    total: int = Field(description="How many documents are stored in all.")
+    chunks: int = Field(description="How many chunks are stored in all.")
+
+
+class DocumentForgottenResponse(_Model):
+    """The document that was deleted."""
+
+    document: str
+    forgotten: bool
+    chunks: int = Field(description="How many chunks went with it.")
+
+
 # -- Backup ------------------------------------------------------------------
 
 

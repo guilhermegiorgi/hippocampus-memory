@@ -157,6 +157,7 @@ def _lint(args: argparse.Namespace) -> int:
     try:
         report = service.lint()
     finally:
+        service.close()
         index.close()
     for issue in report["issues"]:
         place = issue.get("path", "?")
@@ -178,6 +179,7 @@ def _reindex(args: argparse.Namespace) -> int:
     try:
         stats = service.stats()
     finally:
+        service.close()
         index.close()
     print(f"Index rebuilt at {settings.index_path}: {stats['notes']} notes.")
     return 0
@@ -231,6 +233,7 @@ def _backup_connect(args: argparse.Namespace) -> int:
         sync = BackupSync(remote, lock=threading.RLock(), sweep=lambda: None, rescan=lambda: None)
         return _print_status(sync.run_once())
     finally:
+        service.close()
         index.close()
 
 
@@ -248,6 +251,7 @@ def _backup_sync(args: argparse.Namespace) -> int:
         assert sync is not None  # a remote is configured
         return _print_status(sync.run_once())
     finally:
+        service.close()
         index.close()
 
 
@@ -262,6 +266,7 @@ def _backup_status(args: argparse.Namespace) -> int:
         assert sync is not None  # a remote is configured
         return _print_status(sync.status())
     finally:
+        service.close()
         index.close()
 
 

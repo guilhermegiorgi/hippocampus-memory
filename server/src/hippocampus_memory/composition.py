@@ -17,13 +17,36 @@ from .domain.layout import TYPES_FILENAME
 from .service import BrainService
 from .storage.agents import AgentRegistry
 from .storage.base import BrainBase
+from .storage.embeddings import Embedder, HttpEmbedder, provider_named
 from .storage.git import CliGit, GitBackend
 from .storage.inbox import InboxStore
 from .storage.remote import OUTSIDE_AUTHOR_ID, OUTSIDE_MESSAGE, RemoteGit
 from .storage.search import SearchIndex
+from .storage.vectors import VectorStore
 
 #: Files at the root of a base that are part of its content.
 _ROOT_FILES = ("handoff.md", "AGENTS.md", "CLAUDE.md", TYPES_FILENAME)
+
+
+def build_embedder(settings: Settings) -> Embedder | None:
+    """Build what turns text into vectors, or ``None`` when none is configured.
+
+    Neither a key nor an address means the service runs without searching
+    documents: notes, tasks and everything else work as before, and ingesting a
+    document is refused with a message saying which setting to fill in. An
+    address on its own is enough, because a local server often asks for no
+    credential. The key is read from the environment and never written to the
+    base, to a note or to a log.
+    """
+    if not settings.embedding_api_key and not settings.embedding_url:
+        return None
+    provider = provider_named(settings.embedding_provider)
+    return HttpEmbedder(
+        provider,
+        settings.embedding_api_key or "",
+        settings.embedding_model,
+        url=settings.embedding_url,
+    )
 
 
 def build_service(
@@ -33,9 +56,10 @@ def build_service(
 
     ``declared_agents`` are the agents admitted by the configuration. Returns
     the service and its search index, so that the caller can close the index
-    when the application stops. Raises :class:`StorageError` when the base
-    folder does not exist, when the file of created agents cannot be read, or
-    when git is required but missing.
+    when the application stops; the service closes the rest with
+    :meth:`~hippocampus_memory.service.base.ServiceCore.close`. Raises
+    :class:`StorageError` when the base folder does not exist, when the file of
+    created agents cannot be read, or when git is required but missing.
     """
     registry = AgentRegistry(settings.agents_store_path)
     inbox = InboxStore(settings.inbox_store_path)
@@ -43,13 +67,23 @@ def build_service(
     if not base.root.is_dir():
         raise StorageError(f"the base folder does not exist: {base.root}")
     index = SearchIndex(settings.index_path)
+    # The file of chunks is opened only now: it creates the folder it lives in,
+    # and doing that earlier would hide a base folder that does not exist.
     try:
         git: GitBackend = CliGit.open(base.root, mode=settings.git_mode)
+        vectors = VectorStore(settings.vectors_store_path)
     except StorageError:
         index.close()
         raise
     service = BrainService(
-        base, index, git, registry=registry, inbox=inbox, declared_agents=declared_agents
+        base,
+        index,
+        git,
+        registry=registry,
+        inbox=inbox,
+        vectors=vectors,
+        embedder=build_embedder(settings),
+        declared_agents=declared_agents,
     )
     return service, index
 

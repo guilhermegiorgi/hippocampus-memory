@@ -29,9 +29,11 @@ from ..domain.timeutil import UTC, Clock, load_timezone, parse_date, timestamp
 from ..rules.validation import Issue, persona_problem
 from ..storage.agents import AgentRegistry
 from ..storage.base import BrainBase
+from ..storage.embeddings import Embedder
 from ..storage.git import GitBackend
 from ..storage.inbox import InboxStore
 from ..storage.search import NoteMeta, SearchIndex
+from ..storage.vectors import VectorStore
 
 #: Values of ``target`` that mean the daily timeline rather than a note.
 DAY_TARGETS = ("timeline", "day")
@@ -64,6 +66,18 @@ class Limits:
     max_timeline_entries: int = 500
     #: Largest number of tasks returned by one listing.
     max_tasks: int = 500
+    #: Largest accepted size of one document sent to be ingested.
+    max_document_bytes: int = 2_000_000
+    #: Largest number of chunks one document may be cut into.
+    max_document_chunks: int = 2000
+    #: Size a chunk is cut to when the service cuts the text itself.
+    chunk_characters: int = 1500
+    #: Largest accepted size of one chunk, including a chunk the caller cut.
+    #: A chunk above this is refused rather than silently truncated by the
+    #: embedding provider, which would store a vector of text nobody kept.
+    max_chunk_characters: int = 8000
+    #: Largest number of chunks returned by one search.
+    max_document_hits: int = 20
 
 
 class ServiceCore:
@@ -77,6 +91,8 @@ class ServiceCore:
         *,
         registry: AgentRegistry,
         inbox: InboxStore | None = None,
+        vectors: VectorStore | None = None,
+        embedder: Embedder | None = None,
         declared_agents: Sequence[Agent] = (),
         clock: Clock | None = None,
         limits: Limits | None = None,
@@ -88,6 +104,12 @@ class ServiceCore:
         self.agents = registry
         #: The direct messages between agents. They are not part of the base.
         self.inbox = inbox if inbox is not None else InboxStore()
+        #: The chunks of the ingested documents. They are not part of the base
+        #: either: they live in their own file, outside the graph and the backup.
+        self.vectors = vectors if vectors is not None else VectorStore()
+        #: What turns text into vectors, or ``None`` when no key is configured.
+        #: Everything else in the service works without it.
+        self.embedder = embedder
         #: The agents declared in the configuration. They cannot be changed
         #: while the service runs.
         self.declared_agents = list(declared_agents)
@@ -111,6 +133,18 @@ class ServiceCore:
         The backup uses this to know that the base has something to push.
         """
         self._listeners.append(listener)
+
+    def close(self) -> None:
+        """Release what the service holds open besides the search index.
+
+        The index is closed by whoever built it, which is how it has always
+        worked; this closes the file of chunks and the connections to the
+        embedding provider.
+        """
+        self.vectors.close()
+        closing = getattr(self.embedder, "close", None)
+        if callable(closing):
+            closing()
 
     def rescan(self) -> None:
         """Bring the index up to date with files changed outside the service.

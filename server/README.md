@@ -46,7 +46,9 @@ a remote repository such as a private one on GitHub.
   repository after each write, and edits made by hand are pushed too.
 
 The files remain the source of truth. The search index can be deleted and
-rebuilt at any time, and the base can still be read by hand.
+rebuilt at any time, and the base can still be read by hand. The one file that
+is not derived from the base is the store of ingested documents, which comes
+from outside it: it sits next to the base, not in the cache folder.
 
 ## Quick start
 
@@ -166,6 +168,11 @@ to Docker with `--env-file`.
 | `HIPPOCAMPUS_PUBLIC_URL` | unset | Public address of the service, such as `https://memory.example.com`. Setting it turns on OAuth for hosted MCP clients (see "Connecting a hosted MCP client"). |
 | `HIPPOCAMPUS_OAUTH_STORE` | `oauth.json` in the data folder | File holding the OAuth clients and grants, as digests only. |
 | `HIPPOCAMPUS_INBOX_STORE` | `inbox.json` in the data folder | File holding the direct messages between agents. Outside the base and the backup. |
+| `HIPPOCAMPUS_EMBEDDING_PROVIDER` | `voyage` | Which service turns documents into vectors: `voyage`, or `openai` for OpenAI and everything that copies its request shape. |
+| `HIPPOCAMPUS_EMBEDDING_API_KEY` | none | Key of that service. With neither this nor a URL, documents cannot be ingested or searched; the rest of the service works as before. |
+| `HIPPOCAMPUS_EMBEDDING_MODEL` | the provider's own | Model that produces the vectors, such as `voyage-4-large` or `text-embedding-3-small`. |
+| `HIPPOCAMPUS_EMBEDDING_URL` | the provider's own | Address of the endpoint, to reach a local server, a proxy or a region of your own. An address on its own turns the feature on, for a server that asks for no key. |
+| `HIPPOCAMPUS_VECTORS_STORE` | `vectors.sqlite3` in the data folder | File holding the chunks of documents and their vectors. Outside the base and the backup. |
 | `HIPPOCAMPUS_REQUIRE_AUTH` | `true` | `false` turns authentication off, and every request is then treated as made by the owner. For a local, single-user machine only. |
 | `HIPPOCAMPUS_GIT` | `auto` | `auto` commits when the base is inside a git repository, `on` requires one, and `off` never commits. |
 | `HIPPOCAMPUS_BACKUP_REMOTE` | none | Address of the remote repository that receives a copy of the base. Unset means no backup. |
@@ -368,6 +375,10 @@ The operations are the same over REST and over MCP.
 | Send a direct message to another agent | `POST /v1/inbox` | `send_message` | everyone |
 | Read your own inbox | `GET /v1/inbox?status=unread\|all` | `list_inbox` | everyone, each its own |
 | Mark your messages as read | `POST /v1/inbox/read` | `mark_messages_read` | everyone, each its own |
+| Ingest a document | `PUT /v1/documents/{id}` | `ingest_document` | everyone |
+| Search documents by meaning | `GET /v1/documents/search?q=&limit=&document=` | `search_documents` | everyone |
+| List the ingested documents | `GET /v1/documents` | `list_documents` | everyone |
+| Delete a document | `DELETE /v1/documents/{id}` | `forget_document` | whoever ingested it, the owner, the curator |
 | Tell how the backup stands | `GET /v1/backup` | `get_backup_status` | everyone |
 | Push the base to its remote now | `POST /v1/backup/sync` | `sync_backup` | the owner, the curator |
 
@@ -402,6 +413,56 @@ push them. They live in `inbox.json` in the data folder
 next to the file of agents created through the service. Read messages are
 dropped after 30 days, and an agent can have at most 200 unread messages
 waiting. Keep the folder on a volume if the messages must outlive the container.
+
+### Documents searched by meaning
+
+A base holds notes: written by an agent, linked, small enough to read. A PDF, a
+dataset or a long report is none of those, and turning one into notes would
+drown the graph in text nobody wrote. Documents are ingested instead: cut into
+chunks, each chunk with the vector of its meaning. An agent asks a question in
+words and gets back the passages that answer it, with the document and a score.
+What is worth keeping is then written as a note, by an agent, pointing at the
+document.
+
+```console
+$ curl -X PUT $URL/v1/documents/contrato-2027 -H "Authorization: Bearer $TOKEN" \
+    -H 'Content-Type: application/json' \
+    -d '{"text": "...", "title": "Contrato 2027", "source": "/shelf/contrato.pdf"}'
+$ curl "$URL/v1/documents/search?q=quando+renova+o+contrato" -H "Authorization: Bearer $TOKEN"
+```
+
+Give `text` and the service cuts it at the paragraphs, keeping each one whole;
+give `chunks` when you cut it yourself, which is what a PDF reader or a table
+does. Ingesting a document under an id that exists **replaces** what it held, so
+a corrected document is sent again without leaving the old version behind. The
+raw file is never stored: `source` says where it lives, and `note` points at the
+note that distils it.
+
+Chunks are **not notes**. They are not in the search index, the graph, the lint,
+the timeline or the git history, they create no `[[link]]`, and the backup does
+not push them. They live in `vectors.sqlite3` in the data folder
+(`HIPPOCAMPUS_VECTORS_STORE`). Unlike the search index, that file **cannot be
+rebuilt from the base**, because the documents come from outside it: keep the
+data folder on a volume, or ingest the documents again.
+
+A document is compared only with chunks embedded by the provider and the model
+configured now, since a vector of one model says nothing about a vector of
+another. Change either and the search returns nothing until the documents are
+ingested again, which is deliberate: a silent comparison across models would
+return confident nonsense.
+
+The service is not tied to one company. `HIPPOCAMPUS_EMBEDDING_PROVIDER` picks
+the profile, and `HIPPOCAMPUS_EMBEDDING_URL` points it at any endpoint that
+speaks the same shape, a local server included. A provider is about twenty lines
+in `storage/embeddings.py`. A local server that asks for no
+credential needs only the address. Without either setting the service runs as it
+always did and refuses these four operations with a message naming the setting
+to fill in.
+
+Text that looks like a credential is refused before anything is sent, because
+ingesting a document hands it to an outside service. The key itself is read from
+the environment, travels in a header, and never appears in the base, in a note,
+in an error message or in a log.
 
 ### The graph
 
@@ -473,6 +534,7 @@ Times are written in the timezone declared in `index.md`.
 | 409 | `conflict` | The request conflicts with the current state, such as an id that already exists. |
 | 422 | `invalid_content` | The write breaks a rule; `details` lists every problem. |
 | 500 | `storage_error` | The base or git could not be used. |
+| 503 | `embedding_error` | No embedding service is configured, or the one configured refused the call or could not be reached. Only the document operations raise it. |
 
 Over MCP the same error becomes a tool error whose message starts with the code.
 
@@ -632,9 +694,9 @@ Each layer depends only on the layers below it.
 | Module | Responsibility |
 |---|---|
 | `domain/` | The note format (`notes.py`), the `[[id]]` link syntax (`links.py`), the folder layout and the types of note (`layout.py`), daily entries (`entries.py`), the graph and its measures (`graph.py`), time (`timeutil.py`), agents and their roles (`identity.py`) and the error types (`errors.py`). |
-| `storage/` | The base on disk, with atomic writes (`base.py`), git as history (`git.py`), git remotes (`remote.py`), the agents created through the service (`agents.py`), the inbox (`inbox.py`) and the derived search index (`search.py`). |
+| `storage/` | The base on disk, with atomic writes (`base.py`), git as history (`git.py`), git remotes (`remote.py`), the agents created through the service (`agents.py`), the inbox (`inbox.py`), the derived search index (`search.py`), the chunks of documents and their vectors (`vectors.py`) and the embedding providers (`embeddings.py`, with `voyage.py` as one profile). |
 | `rules/` | The guide as code: credential detection (`secrets.py`), agents, roles and permissions (`auth.py`), the rules of tasks (`tasks.py`), validation of a write (`validation.py`), checking a whole base (`lint.py`) and the loop and rules sent to agents (`digest.py`). |
-| `service/` | The operations, in groups built on shared parts (`base.py`): memory (`memory.py`), the graph of links (`graph.py`), tasks (`tasks.py`), agents (`agents.py`) and the inbox (`inbox.py`). They know nothing about HTTP or MCP, so they can be embedded in another program. |
+| `service/` | The operations, in groups built on shared parts (`base.py`): memory (`memory.py`), the graph of links (`graph.py`), tasks (`tasks.py`), agents (`agents.py`), the inbox (`inbox.py`) and documents searched by meaning (`documents.py`). They know nothing about HTTP or MCP, so they can be embedded in another program. |
 | `backup.py` | The sync that pushes the base to its remote on its own, and reports how it stands. |
 | `config.py`, `composition.py`, `bootstrap.py` | Settings from the environment, putting the pieces together, and creating a new base. |
 | `api/` | The adapters: REST (`http.py`), MCP (`mcp.py`), authentication and the identity of the caller (`identity.py`), the graph page (`graph_page.py`), the JSON shapes (`schemas.py`), the OAuth endpoints for hosted MCP clients (`oauth.py`) and the application factory (`app.py`). |
@@ -674,7 +736,9 @@ git sends to a remote.
   own.
 - Proposals of the curator that the owner accepts or undoes.
 - Notifying agents when something changes. The inbox is pulled: an agent reads it when it starts or when it chooses to, and `inbox_unread` in the context is the only hint.
-- Search by meaning. Search is by words, with accents ignored.
+- Search by meaning **over the notes**. Notes are searched by words, with accents
+  ignored. Meaning is used for ingested documents only (see "Documents searched by
+  meaning"), and a chunk of a document is never a note.
 - More than one service process writing to the same base.
 
 Credential detection is a heuristic: it catches the usual shapes of tokens and

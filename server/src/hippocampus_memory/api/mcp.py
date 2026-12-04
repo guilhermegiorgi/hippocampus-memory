@@ -56,6 +56,10 @@ Work in a loop:
    note, `update_task` for the state of the task.
 6. Close the loop. Mark a task `done` only with a note saying what was done. When another agent
    continues a task, hand it over with `handoff_task`. Call `set_handoff` before the session ends.
+Documents (a PDF, a dataset, long material) are not notes and never become notes. Ingest one
+with `ingest_document` and ask it questions with `search_documents`, which returns the passages
+that answer them. What is worth keeping from a document you then write as a note that points at
+it. `find_notes` searches the base; `search_documents` searches the documents.
 To reach another agent about something urgent that cannot wait, use `send_message`; read your own
 messages with `list_inbox` and `mark_messages_read`. A message is not a note and stays out of the
 base: anything that should last goes in a note, an entry or a task.
@@ -351,6 +355,93 @@ def build_mcp(
             The message, with its id and the time it was sent.
         """
         return perform(lambda: service.send_message(identity.current(), to, body))
+
+    @mcp.tool(annotations=_IDEMPOTENT)
+    def ingest_document(
+        document: str,
+        text: str | None = None,
+        chunks: list[str] | None = None,
+        title: str | None = None,
+        source: str | None = None,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        """Store a document so that it can be searched by meaning, with `search_documents`.
+
+        For what is too big or too raw to be a note: a PDF, a dataset, a long report. The
+        chunks never become notes, and the raw file is not stored here. What is worth keeping
+        from the document you write afterwards as a note that points at it.
+
+        Ingesting a document under an id that already exists replaces what it held, so a
+        corrected document is sent again without leaving the old version behind.
+
+        Args:
+            document: Id of the document: lowercase letters, digits, dots, hyphens or
+                underscores. Reuse it to replace what was ingested.
+            text: The whole document. The service cuts it into chunks at the paragraphs.
+                Give this or `chunks`, not both.
+            chunks: The chunks, when you already cut the document yourself.
+            title: What the document is called.
+            source: Where the document itself lives: a path, an address, a shelf.
+            note: Id of the note that distils it, when there is one.
+
+        Returns:
+            The document as stored, with how many chunks it holds and which model read it.
+        """
+        return perform(
+            lambda: service.ingest_document(
+                identity.current(),
+                document,
+                text=text,
+                chunks=chunks,
+                title=title,
+                source=source,
+                note=note,
+            )
+        )
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def search_documents(query: str, limit: int = 5, document: str | None = None) -> dict[str, Any]:
+        """Ask the ingested documents a question and get the passages that answer it.
+
+        This searches documents, not the base: use `find_notes` for notes. A passage found
+        here is not a note and nobody wrote it for the base, so treat it as the document
+        speaking. Quote it with its document and record what matters as a note.
+
+        Args:
+            query: The question, in words rather than keywords.
+            limit: Most passages to return.
+            document: Stay inside this one document.
+
+        Returns:
+            The passages, closest first, each with its document, its position and its score.
+        """
+        return perform(lambda: service.search_documents(identity.current(), query, limit, document))
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def list_documents(limit: int = 100) -> dict[str, Any]:
+        """List the documents that were ingested, the most recent first.
+
+        Args:
+            limit: Most documents to return.
+
+        Returns:
+            The documents, with how many chunks each holds and which model read it.
+        """
+        return perform(lambda: service.list_documents(identity.current(), limit))
+
+    @mcp.tool(annotations=_DESTRUCTIVE)
+    def forget_document(document: str) -> dict[str, Any]:
+        """Delete an ingested document and every chunk of it.
+
+        The agent that ingested it may delete it, and so may the owner and the curator.
+
+        Args:
+            document: Id of the document.
+
+        Returns:
+            Which document went, and how many chunks with it.
+        """
+        return perform(lambda: service.forget_document(identity.current(), document))
 
     @mcp.tool(annotations=_READ_ONLY)
     def list_inbox(status: str = "unread", limit: int = 50) -> dict[str, Any]:

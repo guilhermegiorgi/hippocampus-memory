@@ -16,6 +16,9 @@ Status   Error code             Meaning
 404      ``not_found``          No note has the requested id.
 422      ``invalid_content``    The write breaks a rule; ``details`` lists how.
 500      ``storage_error``      The base or git could not be used.
+503      ``embedding_error``    No embedding service is configured, or the one
+                                configured refused the call or could not be
+                                reached. Only the document routes raise it.
 =======  =====================  ==================================================
 """
 
@@ -32,6 +35,7 @@ from ..domain.errors import (
     AuthenticationError,
     BadRequestError,
     ConflictError,
+    EmbeddingError,
     HippocampusError,
     InvalidContentError,
     NotFoundError,
@@ -49,6 +53,11 @@ from .schemas import (
     AgentRevokedResponse,
     BackupStatus,
     ContextResponse,
+    DocumentForgottenResponse,
+    DocumentIngestedResponse,
+    DocumentIngestRequest,
+    DocumentListResponse,
+    DocumentSearchResponse,
     EntryRequest,
     EntryResponse,
     HandoffRequest,
@@ -87,6 +96,7 @@ _STATUS_FOR: dict[type[HippocampusError], int] = {
     InvalidContentError: 422,
     ConflictError: 409,
     StorageError: 500,
+    EmbeddingError: 503,
 }
 
 
@@ -454,6 +464,67 @@ def register_routes(
         """Mark the given messages as read, or every unread message when no id is given."""
         return service.mark_messages_read(identity.current(), payload.ids)
 
+    documents = APIRouter(prefix=API_PREFIX, tags=["documents"])
+
+    @documents.put(
+        "/documents/{document_id}",
+        response_model=DocumentIngestedResponse,
+        summary="Store a document so that it can be searched by meaning.",
+    )
+    def ingest_document(document_id: str, payload: DocumentIngestRequest) -> dict[str, Any]:
+        """Cut a document into chunks and store the vector of each one. Give ``text`` and the
+        service cuts at the paragraphs, or ``chunks`` when you cut it yourself. Ingesting a
+        document that is already there replaces what it held. The chunks are not notes: they
+        stay out of the base, the graph, the search, the lint and the backup. The raw file is
+        not stored; ``source`` says where it lives. Text that looks like a credential is
+        refused, since ingesting sends it to the embedding service."""
+        return service.ingest_document(
+            identity.current(),
+            document_id,
+            text=payload.text,
+            chunks=payload.chunks,
+            title=payload.title,
+            source=payload.source,
+            note=payload.note,
+        )
+
+    @documents.get(
+        "/documents",
+        response_model=DocumentListResponse,
+        summary="List the documents that were ingested.",
+    )
+    def list_documents(
+        limit: int = Query(default=100, ge=1, description="Most documents to return."),
+    ) -> dict[str, Any]:
+        """Return the documents, the most recent first, with how many chunks each one holds."""
+        return service.list_documents(identity.current(), limit)
+
+    @documents.get(
+        "/documents/search",
+        response_model=DocumentSearchResponse,
+        summary="Find the passages that answer a question.",
+    )
+    def search_documents(
+        q: str = Query(description="The question, in words."),
+        limit: int = Query(default=5, ge=1, description="Most chunks to return."),
+        document: str | None = Query(default=None, description="Stay inside this one document."),
+    ) -> dict[str, Any]:
+        """Return the chunks closest in meaning to the question, the closest first. Only chunks
+        embedded by the provider and the model configured now are compared: changing either
+        means ingesting the documents again. Use ``find_notes`` for the base itself; this
+        searches documents only."""
+        return service.search_documents(identity.current(), q, limit, document)
+
+    @documents.delete(
+        "/documents/{document_id}",
+        response_model=DocumentForgottenResponse,
+        summary="Delete a document and its chunks.",
+    )
+    def forget_document(document_id: str) -> dict[str, Any]:
+        """Delete what was ingested under this id. The agent that ingested it may delete it,
+        and so may the owner and the curator."""
+        return service.forget_document(identity.current(), document_id)
+
     procedures = APIRouter(prefix=API_PREFIX, tags=["procedures"])
 
     @procedures.put(
@@ -520,6 +591,7 @@ def register_routes(
     app.include_router(agents)
     app.include_router(tasks)
     app.include_router(inbox)
+    app.include_router(documents)
     app.include_router(procedures)
     app.include_router(remote)
     app.include_router(router)
