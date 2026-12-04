@@ -554,6 +554,31 @@ class InboxResponse(_Model):
     )
 
 
+class InboxAgentLine(_Model):
+    """How one agent is keeping up with its inbox."""
+
+    agent: str = Field(description="The id of the agent the messages were sent to.")
+    unread: int = Field(description="How many messages to it are unread.")
+    oldest_unread_at: str | None = Field(
+        default=None, description="When the oldest unread message was sent, or none."
+    )
+    last_read_at: str | None = Field(
+        default=None,
+        description="When it last marked a message as read, among the messages still kept.",
+    )
+
+
+class AllInboxesResponse(_Model):
+    """The inboxes of every agent, as the owner sees them."""
+
+    messages: list[MessageRecord] = Field(description="The messages, oldest first.")
+    count: int
+    agents: list[InboxAgentLine] = Field(
+        description="One line per recipient, the most unread first, whatever the status filter."
+    )
+    truncated: bool = Field(description="True when more messages match than were returned.")
+
+
 class MessagesReadResponse(_Model):
     """The messages that were marked as read."""
 

@@ -12,10 +12,16 @@ authenticated agent and never an id to read from.
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any
 
-from ..domain.errors import BadRequestError, InvalidContentError, NotFoundError
-from ..rules.auth import Agent
+from ..domain.errors import (
+    BadRequestError,
+    InvalidContentError,
+    NotFoundError,
+    PermissionDeniedError,
+)
+from ..rules.auth import Agent, Role
 from ..rules.scope import matches_any, normalize_scope
 from ..rules.secrets import find_secrets
 from .memory import MemoryOperations
@@ -28,6 +34,11 @@ MAX_UNREAD = 200
 
 #: How long a read message is kept, in days.
 KEEP_READ_DAYS = 30
+
+
+def _instant(stamp: str) -> dt.datetime:
+    """Read an ISO timestamp, so that stamps in different offsets compare by instant."""
+    return dt.datetime.fromisoformat(stamp)
 
 
 class InboxOperations(MemoryOperations):
@@ -142,6 +153,65 @@ class InboxOperations(MemoryOperations):
                 listed["other_scopes"] = [message.to_dict() for message in elsewhere[:limit]]
                 listed["unread_here"] = sum(1 for message in messages if not message.is_read)
             return listed
+
+    def list_all_inboxes(
+        self,
+        agent: Agent,
+        status: str = "unread",
+        limit: int = 200,
+        to: str | None = None,
+    ) -> dict[str, Any]:
+        """Return the messages waiting in every agent's inbox, for the owner only.
+
+        It lets the owner see whether the agents are reading what they are sent,
+        or whether something sits unread. It only reads: nothing is marked as
+        read, and the caller's session scope filters nothing, because the point
+        is the whole picture.
+
+        ``messages`` is oldest first and filtered by ``status`` (``unread`` by
+        default, or ``all``) and by ``to``. ``agents`` has one line per
+        recipient with how many messages wait, since when the oldest waits and
+        when it last read one, counted over everything kept whatever ``status``
+        says. Read messages are kept for :data:`KEEP_READ_DAYS` days only, so
+        ``last_read_at`` is ``None`` for an agent that read nothing since.
+        """
+        if agent.role is not Role.OWNER:
+            raise PermissionDeniedError(
+                "only the owner may read the inboxes of every agent: use list_inbox for yours"
+            )
+        if status not in ("unread", "all"):
+            raise BadRequestError(f"invalid status {status!r}: use unread or all")
+        if limit < 1:
+            raise BadRequestError("the limit must be at least 1")
+        with self._lock:
+            kept = [m for m in self.inbox.every_message() if to is None or m.recipient == to]
+        agents: dict[str, dict[str, Any]] = {}
+        for message in kept:
+            line = agents.setdefault(
+                message.recipient,
+                {
+                    "agent": message.recipient,
+                    "unread": 0,
+                    "oldest_unread_at": None,
+                    "last_read_at": None,
+                },
+            )
+            if message.read_at is None:
+                line["unread"] += 1
+                # Kept oldest first, so the first unread one is the oldest.
+                line["oldest_unread_at"] = line["oldest_unread_at"] or message.created_at
+            elif line["last_read_at"] is None or _instant(message.read_at) > _instant(
+                line["last_read_at"]
+            ):
+                line["last_read_at"] = message.read_at
+        matching = [m for m in kept if status == "all" or not m.is_read]
+        shown = matching[:limit]
+        return {
+            "messages": [message.to_dict() for message in shown],
+            "count": len(shown),
+            "agents": sorted(agents.values(), key=lambda line: (-line["unread"], line["agent"])),
+            "truncated": len(matching) > len(shown),
+        }
 
     def mark_messages_read(
         self, agent: Agent, ids: list[str] | None = None, scope: str | None = None
