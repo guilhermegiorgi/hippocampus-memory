@@ -38,6 +38,7 @@ class Session:
     state: str
     scope: str | None = None
     persona: str | None = None
+    engine: str | None = None
     task: str | None = None
     label: str | None = None
     last_activity: str | None = None
@@ -54,6 +55,7 @@ class Session:
             "state": self.state,
             "scope": self.scope,
             "persona": self.persona,
+            "engine": self.engine,
             "task": self.task,
             "label": self.label,
             "last_activity": self.last_activity,

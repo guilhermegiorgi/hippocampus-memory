@@ -725,6 +725,13 @@ class PresenceSession(_Model):
     persona: str | None = Field(
         default=None, description="The function the session is acting under."
     )
+    engine: str | None = Field(
+        default=None,
+        description="What kind of agent runs the session, as lowercase letters, digits and"
+        " hyphens. One program may run sessions of several kinds on a single token, and the"
+        " agent of that token does not say which. Capitals are folded, so one engine is never"
+        " listed under two spellings. Declared, never verified.",
+    )
     task: str | None = Field(
         default=None,
         description="The id of the task it is on, when it is on one. It is kept as text and"

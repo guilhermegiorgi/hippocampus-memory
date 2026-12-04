@@ -498,7 +498,8 @@ them every so often:
 PUT /v1/presence
 {"sessions": [
   {"key": "window-1", "state": "busy", "scope": "/srv/acme",
-   "persona": "script", "task": "paint-it", "label": "writing the tests"}
+   "persona": "script", "engine": "claude", "task": "paint-it",
+   "label": "writing the tests"}
 ]}
 ```
 
@@ -517,6 +518,12 @@ PUT /v1/presence
 - **An agent publishes its own sessions only.** The identity comes from the
   token; the body is not asked about it, and `agent` in a reply is what the
   service filled in.
+- **`engine` says what kind of agent runs a session.** One program often runs
+  sessions of several kinds — different models, or a person — under a single
+  token, and the agent of that token does not say which. That is what this
+  field is for. It is a plain name of lowercase letters, digits and hyphens,
+  and capitals are folded into it, so one engine is never listed under two
+  spellings. Like the rest, declared and never verified.
 - **The reader is given the service's clock.** Each record carries `seen_at`
   and `expires_at`, and the listing carries `now`, so a board on another
   machine never compares against a clock of its own.

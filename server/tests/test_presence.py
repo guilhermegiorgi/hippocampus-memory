@@ -122,6 +122,31 @@ def test_an_agent_publishes_its_own_sessions_and_no_one_else_s(
     assert [s["agent"] for s in service.list_presence()["sessions"]] == [collaborator.id]
 
 
+def test_a_session_says_what_kind_of_agent_runs_it(service: BrainService, collaborator: Agent):
+    """One program may run sessions of several kinds on a single token.
+
+    The agent comes from that token and is the same for all of them, so
+    without this a board could not tell one engine from another.
+    """
+    service.publish_presence(
+        collaborator,
+        [beat("window-1", engine="claude"), beat("window-2", engine="Codex")],
+    )
+
+    listed = service.list_presence()
+
+    assert [s["engine"] for s in listed["sessions"]] == ["claude", "codex"]
+    assert {s["agent"] for s in listed["sessions"]} == {collaborator.id}, (
+        "the token still says who published"
+    )
+
+
+def test_an_engine_that_is_not_a_plain_name_is_refused(service: BrainService, collaborator: Agent):
+    """A reader groups by it, so it stays a name and not a sentence."""
+    with pytest.raises(BadRequestError, match="lowercase letters"):
+        service.publish_presence(collaborator, [beat(engine="Claude Code 2.1")])
+
+
 def test_a_project_is_asked_for_and_finds_a_session_in_a_subfolder(
     service: BrainService, collaborator: Agent
 ):

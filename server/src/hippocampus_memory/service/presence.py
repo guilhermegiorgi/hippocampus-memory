@@ -141,6 +141,7 @@ class PresenceOperations(ServiceCore):
                 " A label says what the session is doing, never a secret"
             )
         activity = self._short_text(item.get("last_activity"), f"{where}: last_activity", problems)
+        engine = self._engine(item.get("engine"), f"{where}: engine", problems)
         scope = self._guarded(item.get("scope"), f"{where}: scope", problems)
         persona = self._guarded(item.get("persona"), f"{where}: persona", problems, persona=True)
         if key is None or state not in STATES:
@@ -151,10 +152,30 @@ class PresenceOperations(ServiceCore):
             state=state,
             scope=scope,
             persona=persona,
+            engine=engine,
             task=task,
             label=label,
             last_activity=activity,
         )
+
+    def _engine(self, value: Any, where: str, problems: list[str]) -> str | None:
+        """Return what kind of agent runs the session, or add what is wrong with it.
+
+        One program may run sessions of several kinds on a single token, so the
+        agent of the token does not say which. This does, and it is the only
+        field a reader groups by, so it is folded to lower case rather than
+        refused for its capitals: two spellings of one engine listed apart
+        would be worse than a surprise in the echo.
+        """
+        if value is None or not str(value).strip():
+            return None
+        engine = str(value).strip().lower()
+        if not is_valid_id(engine):
+            problems.append(
+                f"{where}: {engine!r} is not a name made of lowercase letters, digits and hyphens"
+            )
+            return None
+        return engine
 
     def _short_text(
         self, value: Any, where: str, problems: list[str], required: bool = False
