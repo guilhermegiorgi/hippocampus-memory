@@ -17,6 +17,7 @@ from .domain.layout import TYPES_FILENAME
 from .service import BrainService
 from .storage.agents import AgentRegistry
 from .storage.base import BrainBase
+from .storage.changes import ChangeLog
 from .storage.embeddings import Embedder, HttpEmbedder, provider_named
 from .storage.git import CliGit, GitBackend
 from .storage.inbox import InboxStore
@@ -63,6 +64,7 @@ def build_service(
     """
     registry = AgentRegistry(settings.agents_store_path)
     inbox = InboxStore(settings.inbox_store_path)
+    changes = ChangeLog(settings.changes_store_path)
     base = BrainBase(settings.base_path)
     if not base.root.is_dir():
         raise StorageError(f"the base folder does not exist: {base.root}")
@@ -81,6 +83,7 @@ def build_service(
         git,
         registry=registry,
         inbox=inbox,
+        changes=changes,
         vectors=vectors,
         embedder=build_embedder(settings),
         declared_agents=declared_agents,

@@ -472,6 +472,37 @@ def build_mcp(
         )
 
     @mcp.tool(annotations=_READ_ONLY)
+    def list_changes(
+        since: str | None = None, limit: int = 100, scope: str | None = None
+    ) -> dict[str, Any]:
+        """What the service accepted since you last looked, as one ordered feed.
+
+        Use it to react instead of to poll everything: a note written or replaced, a dated
+        entry added, a task created or changed, a message that arrived. Each change is a short
+        summary with what is needed to route it — never the content. Read the thing itself with
+        the operation that owns it: `read_note`, `list_tasks`, `list_inbox`.
+
+        A change to the base is visible to every agent, because the base is. A message is not
+        part of the base: it appears for its recipient only, and not for the agent that sent it.
+        Unlike `list_tasks` and `list_inbox`, this is not narrowed by the project of your own
+        session: ask for one with `scope`.
+
+        Args:
+            since: The `next_cursor` of an earlier answer. It is opaque: send it back as it
+                came. Left out, the feed starts at the present rather than at the oldest change
+                kept, so a first call does not hand you work that was handled hours ago.
+            limit: Most changes to return.
+            scope: Only the changes of this project, as a path. A change that names no project
+                is kept as well.
+
+        Returns:
+            The changes, oldest first, and `next_cursor` to ask again with. `gap` true means
+            your cursor was older than what is kept, or belonged to a feed that was lost:
+            changes were missed and the answer resumes from the oldest there is.
+        """
+        return perform(lambda: service.list_changes(identity.current(), since, limit, scope))
+
+    @mcp.tool(annotations=_READ_ONLY)
     def get_presence(scope: str | None = None) -> dict[str, Any]:
         """The sessions of every agent that are working right now.
 

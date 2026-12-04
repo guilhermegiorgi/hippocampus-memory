@@ -263,7 +263,11 @@ class MemoryOperations(TaskOperations):
             entry = f"- {timestamp(now)} {text} ({attribution})"
             self.base.write(note.relative_path, note.raw.rstrip("\n") + "\n" + entry + "\n")
             return self._after_write(
-                note.relative_path, f"append_entry: {note.id}", agent, entry=entry
+                note.relative_path,
+                f"append_entry: {note.id}",
+                agent,
+                change=self._entry_change(note, text),
+                entry=entry,
             )
 
     def _append_to_day(
@@ -288,7 +292,11 @@ class MemoryOperations(TaskOperations):
         separator = "\n" if "\n- " in raw else "\n\n"
         self.base.write(relative_path, raw.rstrip("\n") + separator + entry + "\n")
         result = self._after_write(
-            relative_path, f"append_entry: timeline {date.isoformat()}", agent, entry=entry
+            relative_path,
+            f"append_entry: timeline {date.isoformat()}",
+            agent,
+            change={"kind": "entry", "changed_id": date.isoformat(), "title": text},
+            entry=entry,
         )
         result["author"] = author
         return result
@@ -393,6 +401,12 @@ class MemoryOperations(TaskOperations):
                 agent=agent,
                 existing=existing,
                 message=f"write_note: {note_id}",
+                change={
+                    "kind": "note",
+                    "changed_id": note_id,
+                    "title": f"{'replaced' if existing else 'wrote'} the {note_type} {note_id}",
+                    "persona": fields.get("persona"),
+                },
             )
             return {"note": result["note"].to_dict(), "commit": result["commit"]}
 
@@ -409,7 +423,11 @@ class MemoryOperations(TaskOperations):
             self._reject(issues)
             header = f"<!-- handoff written by {agent.id} at {timestamp(self._now())} -->\n"
             path = self.base.write("handoff.md", header + content)
-            return {
+            result = {
                 "path": "handoff.md",
                 "commit": self._commit([path], "set_handoff", agent.id),
             }
+            self._record_change(
+                kind="note", changed_id="handoff", agent=agent, title="wrote the session handoff"
+            )
+            return result

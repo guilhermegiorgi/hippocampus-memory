@@ -26,10 +26,11 @@ from ..domain.errors import BadRequestError, InvalidContentError, NotFoundError
 from ..domain.identity import Agent
 from ..domain.notes import Note, render_note, split_frontmatter
 from ..domain.timeutil import UTC, Clock, load_timezone, parse_date, timestamp
-from ..rules.scope import normalize_scope, scope_problem
+from ..rules.scope import normalize_scope, read_scopes, scope_problem
 from ..rules.validation import Issue, persona_problem
 from ..storage.agents import AgentRegistry
 from ..storage.base import BrainBase
+from ..storage.changes import Change, ChangeLog
 from ..storage.embeddings import Embedder
 from ..storage.git import GitBackend
 from ..storage.inbox import InboxStore
@@ -44,6 +45,12 @@ _DAYS_BEFORE_END = 6
 
 #: Sentinel for "the index file has not been read yet".
 _UNREAD = object()
+
+
+def field_of(note: Note, name: str) -> str | None:
+    """Return a frontmatter field of a note as text, or ``None`` when it is empty."""
+    value = note.frontmatter.get(name)
+    return str(value).strip() if value not in (None, "") else None
 
 
 def _parse_day(value: str) -> dt.date:
@@ -80,6 +87,12 @@ class Limits:
     max_chunk_characters: int = 8000
     #: Largest number of chunks returned by one search.
     max_document_hits: int = 20
+    #: Largest number of changes returned by one read of the feed.
+    max_changes: int = 500
+    #: Largest accepted size of the short line that says what a change was.
+    max_change_characters: int = 200
+    #: How many changes are kept in the feed before the oldest are dropped.
+    kept_changes: int = 5000
     #: Largest number of live sessions one agent may publish as present.
     max_sessions: int = 50
     #: Largest accepted size of a text published with a session: its key, its
@@ -100,6 +113,7 @@ class ServiceCore:
         *,
         registry: AgentRegistry,
         inbox: InboxStore | None = None,
+        changes: ChangeLog | None = None,
         vectors: VectorStore | None = None,
         embedder: Embedder | None = None,
         declared_agents: Sequence[Agent] = (),
@@ -113,6 +127,10 @@ class ServiceCore:
         self.agents = registry
         #: The direct messages between agents. They are not part of the base.
         self.inbox = inbox if inbox is not None else InboxStore()
+        #: The ordered log of accepted writes, for agents that poll for what is
+        #: new. Like the inbox, it is state of the service and not part of the
+        #: base: the lasting history of a change is the git log.
+        self.changes = changes if changes is not None else ChangeLog()
         #: The chunks of the ingested documents. They are not part of the base
         #: either: they live in their own file, outside the graph and the backup.
         self.vectors = vectors if vectors is not None else VectorStore()
@@ -128,6 +146,7 @@ class ServiceCore:
         self.clock = clock if clock is not None else Clock()
         self.limits = limits if limits is not None else Limits()
         self.presence.seconds = self.limits.presence_seconds
+        self.changes.kept = self.limits.kept_changes
         self._lock = threading.RLock()
         self._listeners: list[Callable[[str], None]] = []
         self._timezone_key: Any = _UNREAD
@@ -220,6 +239,41 @@ class ServiceCore:
         """Return every id that exists in the base. Call inside the lock."""
         return self.index.known_ids()
 
+    def scopes_of_task(self, task: Note, repos: Mapping[str, list[str]] | None = None) -> list[str]:
+        """Return the projects a task belongs to.
+
+        Its own ``scope`` when it declares one, and otherwise the ``repos`` of
+        the workstream it belongs to. The inheritance is what makes routing
+        work at all: the agent that creates a task is often not the one that
+        will do it, and may know no paths — a curator assigning work sends no
+        scope and would otherwise leave every task unaddressed.
+        """
+        # The raw field, not `_field`: a scope written by hand may be a list,
+        # as `repos` is, and reading it as text would turn it into the printed
+        # form of a list, which matches no project at all. `read_scopes` takes
+        # a text or a list, which is what it was written for.
+        own = read_scopes(task.frontmatter.get("scope"))
+        if own:
+            return own
+        owner = field_of(task, "workstream")
+        if not owner:
+            return []
+        if repos is not None:
+            return repos.get(owner, [])
+        return self.repos_of_workstream(owner)
+
+    def repos_of_workstream(self, workstream: str | None) -> list[str]:
+        """Return the projects a workstream declares in its ``repos``.
+
+        Call inside the lock: it reads the file of the workstream.
+        """
+        if not workstream:
+            return []
+        meta = self.index.resolve(workstream)
+        if meta is None:
+            return []
+        return read_scopes(self.base.load(meta.relative_path).frontmatter.get("repos"))
+
     # -- Rules -----------------------------------------------------------------
 
     @staticmethod
@@ -307,17 +361,88 @@ class ServiceCore:
                 listener(commit)
         return commit
 
+    def _entry_change(self, note: Note, text: str) -> dict[str, Any]:
+        """Describe, for the feed, a dated entry added to ``note``.
+
+        An entry on a task is the one change a poller must not miss and the
+        one the task's own fields do not show: its ``updated`` moves, but a
+        reader watching statuses sees nothing. So the entry carries the task
+        it landed on, who the task waits on and which projects it belongs to,
+        which is everything a router needs without a second call.
+        """
+        if note.type == "task":
+            return {
+                "kind": "entry",
+                "changed_id": note.id,
+                "title": text,
+                "to": field_of(note, "assignee"),
+                "task": note.id,
+                "scopes": self.scopes_of_task(note),
+                "persona": field_of(note, "persona"),
+            }
+        return {
+            "kind": "entry",
+            "changed_id": note.id,
+            "title": text,
+            "scopes": read_scopes(note.frontmatter.get("repos")),
+            "persona": field_of(note, "persona"),
+        }
+
+    def _record_change(
+        self,
+        *,
+        kind: str,
+        changed_id: str,
+        agent: Agent,
+        title: str = "",
+        to: str | None = None,
+        task: str | None = None,
+        scopes: Sequence[str] = (),
+        persona: str | None = None,
+    ) -> None:
+        """Put one accepted write on the feed of changes.
+
+        Call inside the lock, once the write it describes has gone through.
+
+        Every write of the service passes through here exactly once, and only
+        once the file is on disk and the commit is made: a change announced
+        before it is accepted is a change a reader may go looking for and not
+        find.
+        """
+        self.changes.record(
+            Change(
+                seq=0,
+                kind=kind,
+                id=changed_id,
+                agent=agent.id,
+                created_at=self._now().astimezone(UTC).isoformat(timespec="seconds"),
+                title=" ".join((title or "").split())[: self.limits.max_change_characters],
+                to=to,
+                task=task,
+                scopes=list(scopes),
+                persona=persona,
+            )
+        )
+
     def _after_write(
-        self, relative_path: str, message: str, agent: Agent, **extra: Any
+        self,
+        relative_path: str,
+        message: str,
+        agent: Agent,
+        change: Mapping[str, Any] | None = None,
+        **extra: Any,
     ) -> dict[str, Any]:
-        """Index the file just written and commit it. Call inside the lock."""
+        """Index the file just written, commit it and put it on the feed. Call inside the lock."""
         note = self.base.load(relative_path)
         self.index.upsert(note)
-        return {
+        result = {
             "path": note.relative_path,
             "commit": self._commit([note.path], message, agent.id),
             **extra,
         }
+        if change is not None:
+            self._record_change(agent=agent, **change)
+        return result
 
     def _write_note_file(
         self,
@@ -330,6 +455,7 @@ class ServiceCore:
         agent: Agent,
         existing: Note | None,
         message: str,
+        change: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Write a whole note, index it and commit it. Call inside the lock, after validation.
 
@@ -357,4 +483,7 @@ class ServiceCore:
             touched.append(existing.path)
         note = self.base.load(relative_path)
         self.index.upsert(note)
-        return {"note": note, "path": path, "commit": self._commit(touched, message, agent.id)}
+        result = {"note": note, "path": path, "commit": self._commit(touched, message, agent.id)}
+        if change is not None:
+            self._record_change(agent=agent, **change)
+        return result

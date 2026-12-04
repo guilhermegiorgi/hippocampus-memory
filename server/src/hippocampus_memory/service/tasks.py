@@ -36,7 +36,7 @@ from ..rules import tasks as task_rules
 from ..rules.scope import matches_any, normalize_scope, read_scopes
 from ..rules.validation import validate_note, validate_text
 from ..storage.search import NoteMeta
-from .base import ServiceCore
+from .base import ServiceCore, field_of
 
 #: Statuses that end a task.
 _FINISHED = frozenset(FINISHED_STATUSES)
@@ -50,10 +50,9 @@ _MANAGED_FIELDS = ("status", "assignee", "persona", "opened", "closed", "updated
 _RESERVED_FIELDS = ("id", "type", "aliases", "author")
 
 
-def _field(note: Note, name: str) -> str | None:
-    """Return a frontmatter field of a note as text, or ``None`` when it is empty."""
-    value = note.frontmatter.get(name)
-    return str(value).strip() if value not in (None, "") else None
+#: A frontmatter field as text. It lives in :mod:`.base`, where the resolving
+#: of a task's projects needs it too.
+_field = field_of
 
 
 class TaskOperations(ServiceCore):
@@ -217,6 +216,7 @@ class TaskOperations(ServiceCore):
                 agent=agent,
                 existing=None,
                 message=f"create_task: {task_id}",
+                change=self._task_change(task_id, fields, f"created: {title}"),
             )
             return {"task": self._task_dict(result["note"]), "commit": result["commit"]}
 
@@ -339,6 +339,7 @@ class TaskOperations(ServiceCore):
                 agent=agent,
                 existing=task,
                 message=f"update_task: {task.id}",
+                change=self._task_change(task.id, fields, entry_text),
             )
             return {
                 "task": self._task_dict(result["note"]),
@@ -409,6 +410,9 @@ class TaskOperations(ServiceCore):
                 agent=agent,
                 existing=task,
                 message=f"handoff_task: {task.id} to {to_id}",
+                change=self._task_change(
+                    task.id, fields, f"handed over from {agent.id} to {to_id}"
+                ),
             )
             return {
                 "task": self._task_dict(result["note"]),
@@ -502,31 +506,26 @@ class TaskOperations(ServiceCore):
                 return None
         return declared
 
-    def scopes_of_task(self, task: Note, repos: Mapping[str, list[str]] | None = None) -> list[str]:
-        """Return the projects a task belongs to.
+    def _task_change(self, task_id: str, fields: Mapping[str, Any], title: str) -> dict[str, Any]:
+        """Describe, for the feed, a task that was created or changed.
 
-        Its own ``scope`` when it declares one, and otherwise the ``repos`` of
-        the workstream it belongs to. The inheritance is what makes routing
-        work at all: the agent that creates a task is often not the one that
-        will do it, and may know no paths — a curator assigning work sends no
-        scope and would otherwise leave every task unaddressed.
+        It is built from the fields about to be written, not from the task as
+        it was, so a reader routing by project or by assignee acts on the new
+        state and not on the one the change just replaced.
         """
-        # The raw field, not `_field`: a scope written by hand may be a list,
-        # as `repos` is, and reading it as text would turn it into the printed
-        # form of a list, which matches no project at all. `read_scopes` takes
-        # a text or a list, which is what it was written for.
-        own = read_scopes(task.frontmatter.get("scope"))
-        if own:
-            return own
-        owner = _field(task, "workstream")
-        if not owner:
-            return []
-        if repos is not None:
-            return repos.get(owner, [])
-        meta = self.index.resolve(owner)
-        if meta is None:
-            return []
-        return read_scopes(self.base.load(meta.relative_path).frontmatter.get("repos"))
+        own = read_scopes(fields.get("scope"))
+        workstream = str(fields.get("workstream") or "").strip() or None
+        assignee = str(fields.get("assignee") or "").strip() or None
+        persona = str(fields.get("persona") or "").strip() or None
+        return {
+            "kind": "task",
+            "changed_id": task_id,
+            "title": title,
+            "to": assignee,
+            "task": task_id,
+            "scopes": own or self.repos_of_workstream(workstream),
+            "persona": persona,
+        }
 
     def _repos_by_workstream(self, tasks: list[Note]) -> dict[str, list[str]]:
         """Read the ``repos`` of every workstream the tasks name, once each."""

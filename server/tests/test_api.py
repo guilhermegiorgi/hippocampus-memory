@@ -179,6 +179,7 @@ async def test_the_api_documentation_lists_every_operation(client):
         "/v1/agents/{agent_id}",
         "/v1/backup",
         "/v1/backup/sync",
+        "/v1/changes",
         "/v1/context",
         "/v1/documents",
         "/v1/documents/search",
@@ -456,3 +457,43 @@ async def test_a_task_a_session_creates_belongs_to_the_project_it_is_working_on(
     )
 
     assert created.json()["task"]["scope"] == "/srv/acme"
+
+
+async def test_the_feed_of_changes_walks_with_its_cursor(client):
+    """The shape a poller depends on: a cursor in, changes out, the cursor back."""
+    start = (await client.get("/v1/changes")).json()
+    await client.post("/v1/tasks", json={"id": "ship-it", "title": "Ship it"})
+
+    page = (await client.get("/v1/changes", params={"since": start["next_cursor"]})).json()
+    again = (await client.get("/v1/changes", params={"since": page["next_cursor"]})).json()
+
+    assert start["changes"] == [] and start["gap"] is False
+    assert [change["id"] for change in page["changes"]] == ["ship-it"]
+    assert page["changes"][0]["kind"] == "task"
+    assert again["changes"] == []
+
+
+async def test_the_feed_is_not_narrowed_by_the_session_of_whoever_polls_it(client):
+    """What polls this routes for every session, so its own project must not filter it."""
+    start = (await client.get("/v1/changes")).json()["next_cursor"]
+    await client.post(
+        "/v1/tasks",
+        json={"id": "far-away", "title": "Far away"},
+        headers={"X-Hippocampus-Scope": "/srv/acme"},
+    )
+
+    seen = await client.get(
+        "/v1/changes",
+        params={"since": start},
+        headers={"X-Hippocampus-Scope": "/srv/somewhere-else"},
+    )
+
+    assert [change["id"] for change in seen.json()["changes"]] == ["far-away"]
+
+
+async def test_a_cursor_that_is_not_one_is_refused(client):
+    refused = await client.get("/v1/changes", params={"since": "yesterday"})
+
+    assert refused.status_code == 400
+    assert refused.json()["error"]["code"] == "bad_request"
+    assert "cursor" in refused.json()["error"]["message"]

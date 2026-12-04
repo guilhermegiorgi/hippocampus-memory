@@ -443,6 +443,7 @@ The operations are the same over REST and over MCP.
 | Send a direct message to another agent | `POST /v1/inbox` | `send_message` | everyone |
 | Read your own inbox | `GET /v1/inbox?status=unread\|all` | `list_inbox` | everyone, each its own |
 | Mark your messages as read | `POST /v1/inbox/read` | `mark_messages_read` | everyone, each its own |
+| What changed since a cursor | `GET /v1/changes?since=&limit=&scope=` | `list_changes` | everyone; a message, its recipient |
 | Say which of your sessions are alive | `PUT /v1/presence` | — | everyone, each its own |
 | The sessions alive right now | `GET /v1/presence?scope=` | `get_presence` | everyone |
 | Ingest a document | `PUT /v1/documents/{id}` | `ingest_document` | everyone |
@@ -483,6 +484,77 @@ push them. They live in `inbox.json` in the data folder
 next to the file of agents created through the service. Read messages are
 dropped after 30 days, and an agent can have at most 200 unread messages
 waiting. Keep the folder on a volume if the messages must outlive the container.
+
+### What changed since the last look
+
+An agent that wants to react to the base needs the difference, not the present.
+Listing the tasks, reading the inbox and searching the notes each answer the
+present, and three of them one after another are three races: a task that
+changes between the first call and the third is seen twice or not at all.
+
+`GET /v1/changes` answers the difference, as one ordered stream, read with a
+cursor:
+
+```http
+GET /v1/changes?since=3f9a1c42.117&limit=100&scope=/srv/acme
+
+{"changes": [
+   {"id": "ship-it", "kind": "task", "agent": "atlas", "to": "support-bot",
+    "task": "ship-it", "scope": "/srv/acme", "scopes": ["/srv/acme"],
+    "persona": null, "title": "status: open → doing",
+    "created_at": "2026-12-04T18:41:07+00:00"}],
+ "count": 1, "next_cursor": "3f9a1c42.118", "gap": false, "scanned": 1,
+ "scope": "/srv/acme"}
+```
+
+- **It carries the summary, never the content.** Enough to route a change and
+  to decide whether to go and read it; the thing itself is read with the
+  operation that owns it — `read_note`, `list_tasks`, `list_inbox`. A message
+  in particular never brings its body here.
+- **The kinds are four.** `note` for a whole note written or replaced, `entry`
+  for a dated entry added to one, `task` for a task created or changed,
+  `message` for a direct message that arrived. A dated entry on a task is the
+  change a reader watching statuses would miss, so it names the task it landed
+  on.
+- **The cursor is opaque, and the only thing to do with it is send it back.**
+  It is a position in a sequence that only goes up, not a clock: a clock
+  repeats when it is set back, and two writes in the same second would be
+  indistinguishable.
+- **It stands for the last change looked at, not the last one returned.** A
+  page made only of messages for other agents is empty after filtering, and a
+  cursor that stood for the last row *returned* would leave such a reader
+  asking for the same page for ever. For the same reason an empty answer still
+  carries a cursor, and it has moved.
+- **Without `since` the feed starts at the present.** A first poll is a reader
+  saying hello; answering it with everything still kept would deliver, as news,
+  work that was handled hours ago.
+- **`gap` is the one flag that must be acted on.** It means the cursor was
+  older than what is kept, or belonged to a feed that was lost and made again,
+  and the answer resumes from the oldest change there is. Something was missed.
+  Never a quiet resume in the middle, which from the outside reads exactly like
+  having seen everything.
+- **A malformed cursor is a 400; a stale one is not.** The first is a mistake
+  in the caller. The second is a fact about the world, and it is answered.
+- **Changes to the base are visible to every token, messages to the recipient
+  alone** — not even to the agent that sent them. The base is readable by
+  anyone who may read a note, so knowing that a note changed grants nothing
+  new; a message is not part of the base.
+- **It is not narrowed by the caller's own session.** Like `GET /v1/presence`
+  and for the same reason: what polls this routes for every session of an
+  identity and has a project of its own. Ask for one with `scope`, which also
+  keeps the changes that name no project — the bias is towards showing.
+- **Only what the service accepted appears.** A file changed by hand in the
+  folder, or brought in when the backup merges the remote, reaches the base
+  and the search index without passing through an operation, so it leaves no
+  change here. A poller is told about the writes the service made, which is
+  what it is for; `git log` is where the rest is.
+- **It is state of the service, not of the base.** It lives in its own file
+  (`HIPPOCAMPUS_CHANGES_STORE`, by default `changes.json` in the data folder),
+  outside the notes, the graph, the search, the lint and the git backup. It
+  keeps the most recent 5000 changes. Keep the data folder on a volume: a feed
+  that is lost comes back with a new epoch, and every cursor then returns
+  `gap`. The lasting history of a change is the git log, which holds its
+  content and is never pruned.
 
 ### Which sessions are running
 

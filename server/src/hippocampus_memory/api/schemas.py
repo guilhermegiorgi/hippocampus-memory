@@ -779,3 +779,61 @@ class PresenceResponse(_Model):
     seconds: int = Field(description="How long a record lives without being renewed.")
     now: str = Field(description="The service's clock, so a reader compares against it.")
     scope: str | None = Field(default=None, description="The project asked for, if any.")
+
+
+class ChangeRecord(_Model):
+    """One accepted write, as the feed reports it."""
+
+    id: str = Field(description="Id of what changed: a note id, a task id or a message id.")
+    kind: str = Field(
+        description="What it is about: `note` for a whole note written or replaced, `entry`"
+        " for a dated entry added to one, `task` for a task created or changed, `message`"
+        " for a direct message that arrived."
+    )
+    agent: str = Field(description="The agent that made the change, taken from its token.")
+    to: str | None = Field(
+        default=None,
+        description="The agent it is addressed to: the recipient of a message, the assignee"
+        " of a task. Null when it is addressed to no one.",
+    )
+    task: str | None = Field(
+        default=None,
+        description="The task the change is about, when there is one. For a dated entry it is"
+        " the task the entry landed on, which is the change a reader watching statuses misses.",
+    )
+    scope: str | None = Field(
+        default=None, description="The first project the change names, for a reader that routes."
+    )
+    scopes: list[str] = Field(
+        default_factory=list,
+        description="Every project it names: the task's own, or the `repos` of its workstream.",
+    )
+    persona: str | None = Field(
+        default=None, description="The persona it was declared under, when there is one."
+    )
+    title: str = Field(
+        description="A short line saying what the change was. Never the content, and for a"
+        " message never its body: the recipient reads that with `list_inbox`."
+    )
+    created_at: str = Field(description="When the service accepted it, as an ISO timestamp.")
+
+
+class ChangesResponse(_Model):
+    """What changed after a cursor."""
+
+    changes: list[ChangeRecord] = Field(description="Oldest first, in the order accepted.")
+    count: int = Field(description="How many are in this answer.")
+    next_cursor: str = Field(
+        description="Send this back as `since` to continue. It is opaque: it stands for the"
+        " last change looked at, not for the last one returned, so a page filtered down to"
+        " nothing still moves the reader forward."
+    )
+    gap: bool = Field(
+        description="True when the cursor was older than what is kept, or belonged to a feed"
+        " that was lost. Changes were missed, and this answer resumes from the oldest there is."
+    )
+    scanned: int = Field(
+        description="How many changes were looked at to build this answer, before the ones"
+        " the caller may not see were dropped."
+    )
+    scope: str | None = Field(default=None, description="The project asked for, if any.")
