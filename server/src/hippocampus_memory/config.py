@@ -26,6 +26,29 @@ Every setting is an environment variable whose name starts with
     the data folder. The messages are not notes: they stay out of the base, of
     the graph and of the git backup, so keep the folder on a volume if they must
     survive a new container.
+``HIPPOCAMPUS_EMBEDDING_PROVIDER``
+    Which service turns the chunks of a document into vectors: ``voyage`` (the
+    default) or ``openai``, which is the request shape used by OpenAI and by
+    everything that copies it, local servers included. The service is not tied
+    to any of them: a provider is a profile in
+    :mod:`~hippocampus_memory.storage.embeddings`.
+``HIPPOCAMPUS_EMBEDDING_API_KEY``
+    Key of that service. It stays in the environment and never enters the base
+    or the repository. Unset by default: ingesting a document is then refused,
+    and everything else in the service works as before.
+``HIPPOCAMPUS_EMBEDDING_MODEL``
+    Model that produces the vectors. Empty means the default of the provider:
+    ``voyage-4-large`` or ``text-embedding-3-small``. A document is searched
+    only among chunks embedded by the provider and the model configured now,
+    so changing either means ingesting the documents again.
+``HIPPOCAMPUS_EMBEDDING_URL``
+    Address of the endpoint, when it is not the provider's own: a local server,
+    a proxy or a region of your own. Empty means the provider's address.
+``HIPPOCAMPUS_VECTORS_STORE``
+    File holding the chunks of the documents and their vectors. Default:
+    ``vectors.sqlite3`` in the data folder. Chunks are not notes: they
+    stay out of the base, of the graph and of the git backup, so keep the folder
+    on a volume if the documents must survive a new container.
 ``HIPPOCAMPUS_REQUIRE_AUTH``
     ``true`` by default: every request must carry a token. ``false`` is meant
     for local, single-user use only; every request is then treated as made by
@@ -78,6 +101,7 @@ import yaml
 
 from .backup import DEFAULT_DELAY_SECONDS, DEFAULT_RETRY_SECONDS
 from .rules.auth import StaticTokenStore
+from .storage.embeddings import DEFAULT_PROVIDER, PROVIDERS
 
 #: Prefix of every environment variable the service reads.
 ENV_PREFIX = "HIPPOCAMPUS_"
@@ -148,6 +172,18 @@ class Settings:
     #: File holding the direct messages between agents. ``None`` means
     #: ``inbox.json`` in the data folder.
     inbox_store: Path | None = None
+    #: Which service turns text into vectors: ``voyage`` or ``openai``.
+    embedding_provider: str = DEFAULT_PROVIDER
+    #: Key of that service, read from the environment and never written
+    #: anywhere. ``None`` leaves the embedding of documents off.
+    embedding_api_key: str | None = None
+    #: Model that turns text into vectors. ``None`` means the provider's own.
+    embedding_model: str | None = None
+    #: Address of the endpoint, when it is not the provider's own.
+    embedding_url: str | None = None
+    #: File holding the chunks of documents and their vectors. ``None`` means
+    #: ``vectors.sqlite3`` in the data folder.
+    vectors_store: Path | None = None
     #: Whether every request must carry a valid token.
     require_auth: bool = True
     #: ``auto``, ``on`` or ``off``: when writes are committed to git.
@@ -230,6 +266,7 @@ class Settings:
         agents_store = read("AGENTS_STORE")
         oauth_store = read("OAUTH_STORE")
         inbox_store = read("INBOX_STORE")
+        vectors_store = read("VECTORS_STORE")
         return cls(
             base_path=_absolute(read("BASE") or "."),
             data_dir=_absolute(data_dir) if data_dir else None,
@@ -239,6 +276,11 @@ class Settings:
             public_url=(read("PUBLIC_URL") or "").rstrip("/") or None,
             oauth_store=_absolute(oauth_store) if oauth_store else None,
             inbox_store=_absolute(inbox_store) if inbox_store else None,
+            embedding_provider=read("EMBEDDING_PROVIDER") or DEFAULT_PROVIDER,
+            embedding_api_key=read("EMBEDDING_API_KEY"),
+            embedding_model=read("EMBEDDING_MODEL"),
+            embedding_url=read("EMBEDDING_URL"),
+            vectors_store=_absolute(vectors_store) if vectors_store else None,
             require_auth=read_bool("REQUIRE_AUTH", True),
             git_mode=read("GIT") or "auto",
             backup_remote=read("BACKUP_REMOTE"),
@@ -280,12 +322,28 @@ class Settings:
         folder = self.data_dir or (self.base_path / DEFAULT_DATA_DIR_NAME)
         return self.inbox_store if self.inbox_store is not None else folder / "inbox.json"
 
+    @property
+    def vectors_store_path(self) -> Path:
+        """Path of the file holding the chunks of documents and their vectors."""
+        folder = self.data_dir or (self.base_path / DEFAULT_DATA_DIR_NAME)
+        if self.vectors_store is not None:
+            return self.vectors_store
+        return folder / "vectors.sqlite3"
+
     def validate(self) -> None:
         """Fail early, with a clear message, on a configuration that cannot run.
 
         A service that requires authentication needs at least one agent
         declared. Without one, it would reject every request.
         """
+        if self.embedding_provider not in PROVIDERS:
+            known = ", ".join(sorted(PROVIDERS))
+            raise ConfigurationError(
+                f"the embedding provider must be one of {known}, not"
+                f" {self.embedding_provider!r}. To reach another service that speaks the same"
+                " shape, keep one of those and set HIPPOCAMPUS_EMBEDDING_URL",
+                variable="EMBEDDING_PROVIDER",
+            )
         if self.git_mode not in _GIT_MODES:
             raise ConfigurationError(
                 f"git mode must be one of {', '.join(_GIT_MODES)}, not {self.git_mode!r}",

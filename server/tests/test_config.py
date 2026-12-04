@@ -23,6 +23,12 @@ def test_the_defaults():
     assert settings.require_auth is True
     assert settings.git_mode == "auto"
     assert (settings.host, settings.port, settings.log_level) == ("127.0.0.1", 8000, "info")
+    # Without a key, the service runs but does not embed anything.
+    assert settings.embedding_api_key is None
+    assert settings.embedding_provider == "voyage"
+    assert settings.embedding_model is None
+    assert settings.embedding_url is None
+    assert settings.vectors_store_path == Path.cwd() / ".hippocampus" / "vectors.sqlite3"
 
 
 def test_every_setting_is_read_from_the_environment():
@@ -31,6 +37,11 @@ def test_every_setting_is_read_from_the_environment():
             "HIPPOCAMPUS_BASE": "/srv/brain",
             "HIPPOCAMPUS_DATA_DIR": "/var/cache/brain",
             "HIPPOCAMPUS_AGENTS_FILE": "/etc/brain/agents.yml",
+            "HIPPOCAMPUS_EMBEDDING_PROVIDER": "openai",
+            "HIPPOCAMPUS_EMBEDDING_API_KEY": "set-by-the-environment",
+            "HIPPOCAMPUS_EMBEDDING_MODEL": "text-embedding-3-large",
+            "HIPPOCAMPUS_EMBEDDING_URL": "http://127.0.0.1:8080/v1/embeddings",
+            "HIPPOCAMPUS_VECTORS_STORE": "/var/cache/brain/vectors.sqlite3",
             "HIPPOCAMPUS_REQUIRE_AUTH": "false",
             "HIPPOCAMPUS_GIT": "off",
             "HIPPOCAMPUS_HOST": "0.0.0.0",
@@ -42,6 +53,11 @@ def test_every_setting_is_read_from_the_environment():
     assert settings.base_path == Path("/srv/brain")
     assert settings.index_path == Path("/var/cache/brain/index.sqlite3")
     assert settings.agents_file == Path("/etc/brain/agents.yml")
+    assert settings.embedding_provider == "openai"
+    assert settings.embedding_api_key == "set-by-the-environment"
+    assert settings.embedding_model == "text-embedding-3-large"
+    assert settings.embedding_url == "http://127.0.0.1:8080/v1/embeddings"
+    assert settings.vectors_store_path == Path("/var/cache/brain/vectors.sqlite3")
     assert settings.require_auth is False
     assert settings.git_mode == "off"
     assert (settings.host, settings.port, settings.log_level) == ("0.0.0.0", 9000, "debug")

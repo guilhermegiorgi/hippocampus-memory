@@ -33,6 +33,13 @@ Tasks (:mod:`~hippocampus_memory.service.tasks`)
 - :meth:`BrainService.update_task` — change the status, the assignee or the due date of a task.
 - :meth:`BrainService.handoff_task` — hand a task over to another agent.
 
+Documents searched by meaning (:mod:`~hippocampus_memory.service.documents`)
+
+- :meth:`BrainService.ingest_document` — cut a document into chunks and store their vectors.
+- :meth:`BrainService.search_documents` — the passages that answer a question.
+- :meth:`BrainService.list_documents` — what was ingested.
+- :meth:`BrainService.forget_document` — delete a document and its chunks.
+
 The inbox (:mod:`~hippocampus_memory.service.inbox`)
 
 - :meth:`BrainService.send_message` — send a direct message to another agent.
@@ -54,12 +61,12 @@ Agents (:mod:`~hippocampus_memory.service.agents`)
 from __future__ import annotations
 
 from .agents import AgentOperations
+from .documents import DocumentOperations
 from .graph import GraphOperations
-from .inbox import InboxOperations
 from .recorder import RecorderOperations
 
 __all__ = ["BrainService"]
 
 
-class BrainService(AgentOperations, GraphOperations, InboxOperations, RecorderOperations):
+class BrainService(AgentOperations, GraphOperations, DocumentOperations, RecorderOperations):
     """Every operation of a base, independent of transport."""

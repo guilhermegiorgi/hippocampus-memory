@@ -203,6 +203,8 @@ Não há índice vetorial. O agente encontra uma nota por quatro eixos, e cada u
 
 Um índice semântico pode ser construído por cima da base, para a busca por significado. Ele é um derivado, que pode ser apagado e reconstruído. Nunca é a única cópia de nada.
 
+**Documentos ficam ao lado da base, não dentro dela.** Um PDF, uma planilha, um relatório longo não são nota: são grandes demais, ninguém da base os escreveu, e transformá-los em notas afoga o grafo em texto que não é de ninguém. Eles são guardados à parte, cortados em trechos, cada trecho com o vetor do seu significado, e consultados por pergunta em vez de por palavra. O que vale do documento vira nota, escrita por um agente, que aponta para onde o documento está. O trecho nunca é nota: não entra no grafo, na busca por palavra, na verificação da base nem no backup, e não cria link. O arquivo em si continua fora, citado pelo seu identificador, como manda a seção 9. Quem oferece isso é o serviço de acesso; a base continua inteira sem ele.
+
 **Acesso por rede.** Agentes que não têm acesso à pasta podem usar a mesma base por um serviço que expõe as operações por REST e por MCP. O serviço aplica as regras deste guia a cada escrita e a grava como um commit assinado pelo agente que a fez. Ele também cria tokens para novos agentes, responde às consultas de um painel de tarefas e mantém uma cópia da base num repositório remoto. É, ainda assim, uma camada derivada: os arquivos continuam sendo a fonte da verdade, e a base continua podendo ser lida e escrita sem ele.
 
 # Parte B. Tempo, origem e vida da base

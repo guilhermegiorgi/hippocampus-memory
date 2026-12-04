@@ -80,3 +80,14 @@ class StorageError(HippocampusError):
     """The base could not be read or written, or git failed."""
 
     code = "storage_error"
+
+
+class EmbeddingError(HippocampusError):
+    """The text could not be turned into vectors.
+
+    Either no key is configured, or the service that produces the vectors
+    refused the call, failed or answered something unusable. The message never
+    repeats the key.
+    """
+
+    code = "embedding_error"

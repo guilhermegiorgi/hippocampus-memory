@@ -102,6 +102,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             if backup is not None:
                 backup.stop()
+            service.close()
             index.close()
 
     app = FastAPI(
