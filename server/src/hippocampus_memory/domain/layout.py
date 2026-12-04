@@ -183,6 +183,7 @@ DEFAULT_TYPE_SPECS: tuple[TypeSpec, ...] = (
     TypeSpec("decision", ("knowledge/decisions",)),
     TypeSpec("procedure", ("knowledge/procedures",)),
     TypeSpec("preference", ("knowledge/preferences",)),
+    TypeSpec("research", ("knowledge/research",), on_demand=True),
     TypeSpec(
         "workstream",
         ("workstreams",),

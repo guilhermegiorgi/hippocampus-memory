@@ -211,3 +211,16 @@ def test_a_note_of_a_custom_type_is_written_in_its_folder_and_checked(
         assert service.lint()["issues"] == []
     finally:
         index.close()
+
+
+def test_research_is_a_type_whose_folder_appears_only_with_the_first_note(tmp_path: Path):
+    """A deep study is its own kind of knowledge, and not every base does research."""
+    layout = Layout.default()
+
+    assert "knowledge/research" in layout.scan_folders
+    # Like cases and monthly summaries, the folder is not created for every base.
+    assert "knowledge/research" not in layout.starter_folders
+    assert layout.relative_path_for("soja-2027", "research", {}) == (
+        "knowledge/research/soja-2027.md"
+    )
+    assert "research" in layout.types

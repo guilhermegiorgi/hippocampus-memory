@@ -64,8 +64,8 @@ def authorize_form(client_id: str, **extra) -> dict:
 async def approve(web, client_id: str, token: str = OWNER_TOKEN, **extra) -> str:
     """Go through the consent page as a person and return the code."""
     response = await web.post(
-        "/oauth/authorize", data={**authorize_form(client_id, **extra), "token": token,
-                                   "decision": "approve"}
+        "/oauth/authorize",
+        data={**authorize_form(client_id, **extra), "token": token, "decision": "approve"},
     )
     assert response.status_code == 303, response.text
     query = parse_qs(urlsplit(response.headers["location"]).query)
@@ -212,8 +212,9 @@ async def test_an_unregistered_redirect_address_is_never_followed(web):
     form = authorize_form(client["client_id"], redirect_uri="https://evil.example.com/cb")
 
     page = await web.get("/oauth/authorize", params=form)
-    posted = await web.post("/oauth/authorize", data={**form, "token": OWNER_TOKEN,
-                                                       "decision": "approve"})
+    posted = await web.post(
+        "/oauth/authorize", data={**form, "token": OWNER_TOKEN, "decision": "approve"}
+    )
 
     for response in (page, posted):
         assert response.status_code == 400
@@ -280,8 +281,11 @@ async def test_an_oauth_token_cannot_be_used_on_the_consent_page(web):
 
     response = await web.post(
         "/oauth/authorize",
-        data={**authorize_form(other["client_id"]), "token": tokens["access_token"],
-              "decision": "approve"},
+        data={
+            **authorize_form(other["client_id"]),
+            "token": tokens["access_token"],
+            "decision": "approve",
+        },
     )
 
     assert response.status_code == 200
@@ -303,8 +307,9 @@ async def test_the_full_flow_gives_the_client_the_agent_that_approved(web):
     )
     assert initialize.status_code == 200
     # The owner's access is the owner's: it can admit a curator.
-    created = await web.post("/v1/agents", json={"id": "helper", "role": "curator"},
-                             headers=bearer(tokens))
+    created = await web.post(
+        "/v1/agents", json={"id": "helper", "role": "curator"}, headers=bearer(tokens)
+    )
     assert created.status_code == 201
 
 
@@ -312,11 +317,13 @@ async def test_a_client_never_gets_more_than_the_agent_that_approved(web):
     _, tokens = await connect(web, COLLABORATOR_TOKEN)
 
     assert (await web.get("/v1/context", headers=bearer(tokens))).status_code == 200
-    refused = await web.post("/v1/agents", json={"id": "helper", "role": "collaborator"},
-                             headers=bearer(tokens))
+    refused = await web.post(
+        "/v1/agents", json={"id": "helper", "role": "collaborator"}, headers=bearer(tokens)
+    )
     assert refused.status_code == 403
     written = await web.put(
-        "/v1/notes/acme", json={"type": "org", "body": "# Acme\n\nA client."},
+        "/v1/notes/acme",
+        json={"type": "org", "body": "# Acme\n\nA client."},
         headers=bearer(tokens),
     )
     assert written.status_code == 200
@@ -380,8 +387,12 @@ async def test_a_confidential_client_must_prove_its_secret(web):
     accepted = await web.post(
         "/oauth/token",
         headers={"Authorization": f"Basic {basic}"},
-        data={"grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT,
-              "code_verifier": VERIFIER},
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": REDIRECT,
+            "code_verifier": VERIFIER,
+        },
     )
     assert accepted.status_code == 200
 
@@ -392,8 +403,11 @@ async def test_a_refresh_token_is_rotated_and_a_replay_ends_the_grant(web):
     def refresh(token: str):
         return web.post(
             "/oauth/token",
-            data={"grant_type": "refresh_token", "refresh_token": token,
-                  "client_id": client["client_id"]},
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": token,
+                "client_id": client["client_id"],
+            },
         )
 
     renewed = (await refresh(tokens["refresh_token"])).json()
@@ -420,8 +434,9 @@ async def test_revoking_a_token_ends_the_grant(web):
 
 async def test_revoking_the_agent_ends_its_oauth_access(web):
     owner = {"Authorization": f"Bearer {OWNER_TOKEN}"}
-    created = (await web.post("/v1/agents", json={"id": "helper", "role": "collaborator"},
-                              headers=owner)).json()
+    created = (
+        await web.post("/v1/agents", json={"id": "helper", "role": "collaborator"}, headers=owner)
+    ).json()
     _, tokens = await connect(web, created["token"])
     assert (await web.get("/v1/context", headers=bearer(tokens))).status_code == 200
 
@@ -433,14 +448,16 @@ async def test_revoking_the_agent_ends_its_oauth_access(web):
 async def test_an_unknown_or_malformed_token_request_is_refused(web):
     client = await register(web)
 
-    unknown = await web.post("/oauth/token", data={"grant_type": "password",
-                                                   "client_id": client["client_id"]})
+    unknown = await web.post(
+        "/oauth/token", data={"grant_type": "password", "client_id": client["client_id"]}
+    )
     no_verifier = await web.post(
         "/oauth/token",
         data={"grant_type": "authorization_code", "code": "x", "client_id": client["client_id"]},
     )
-    stranger = await web.post("/oauth/token", data={"grant_type": "refresh_token",
-                                                    "client_id": "hcc_nobody"})
+    stranger = await web.post(
+        "/oauth/token", data={"grant_type": "refresh_token", "client_id": "hcc_nobody"}
+    )
 
     assert unknown.json()["error"] == "unsupported_grant_type"
     assert no_verifier.json()["error"] == "invalid_request"
@@ -459,8 +476,9 @@ def test_an_access_token_expires_and_the_state_survives_a_restart(tmp_path):
     clock = [1000.0]
     store = make_store(tmp_path, clock)
     client, _ = store.register_client("Gemini", [REDIRECT], "none")
-    code = store.issue_code(client, Agent("guilherme", Role.OWNER), REDIRECT, challenge_of(),
-                            PUBLIC + "/mcp")
+    code = store.issue_code(
+        client, Agent("guilherme", Role.OWNER), REDIRECT, challenge_of(), PUBLIC + "/mcp"
+    )
     tokens = store.exchange_code(client, code, REDIRECT, VERIFIER, None)
 
     assert store.authenticate(tokens.access_token) == Agent("guilherme", Role.OWNER)
@@ -475,8 +493,9 @@ def test_a_code_expires_in_a_minute(tmp_path):
     clock = [1000.0]
     store = make_store(tmp_path, clock)
     client, _ = store.register_client("Gemini", [REDIRECT], "none")
-    code = store.issue_code(client, Agent("guilherme", Role.OWNER), REDIRECT, challenge_of(),
-                            PUBLIC + "/mcp")
+    code = store.issue_code(
+        client, Agent("guilherme", Role.OWNER), REDIRECT, challenge_of(), PUBLIC + "/mcp"
+    )
     clock[0] += 61
 
     with pytest.raises(OAuthError):
@@ -487,8 +506,9 @@ def test_the_file_holds_no_token_and_no_secret(tmp_path):
     clock = [1000.0]
     store = make_store(tmp_path, clock)
     client, secret = store.register_client("Gemini", [REDIRECT], "client_secret_post")
-    code = store.issue_code(client, Agent("guilherme", Role.OWNER), REDIRECT, challenge_of(),
-                            PUBLIC + "/mcp")
+    code = store.issue_code(
+        client, Agent("guilherme", Role.OWNER), REDIRECT, challenge_of(), PUBLIC + "/mcp"
+    )
     tokens = store.exchange_code(client, code, REDIRECT, VERIFIER, None)
 
     text = (tmp_path / "oauth.json").read_text()
