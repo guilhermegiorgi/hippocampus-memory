@@ -183,7 +183,11 @@ DEFAULT_TYPE_SPECS: tuple[TypeSpec, ...] = (
     TypeSpec("decision", ("knowledge/decisions",)),
     TypeSpec("procedure", ("knowledge/procedures",)),
     TypeSpec("preference", ("knowledge/preferences",)),
-    TypeSpec("research", ("knowledge/research",), on_demand=True),
+    # The widest note of the base, and on purpose: the convention asks a research
+    # note for the synthesis, every source with its address, the confidence and
+    # what stayed open. A study that outgrows this is a document that lives
+    # outside the base, with the note as the distillation that points to it.
+    TypeSpec("research", ("knowledge/research",), max_bytes=16384, on_demand=True),
     TypeSpec(
         "workstream",
         ("workstreams",),
