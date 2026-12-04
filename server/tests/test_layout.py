@@ -226,16 +226,45 @@ def test_research_is_a_type_whose_folder_appears_only_with_the_first_note(tmp_pa
     assert "research" in layout.types
 
 
-def test_research_is_the_widest_note_of_the_base():
+def test_the_reference_size_of_research_is_the_one_the_guide_promises():
     """The format asks for sources one per line, so the note is long by design.
 
-    The reference size is also what the guide's table promises: the two are
-    read together, and a note of the size the guide allows must not be linted.
+    The guide's table and this number are read together, and nothing else
+    checks that they agree: a note of the size the guide allows must not be
+    reported by the linter.
     """
-    layout = Layout.default()
-    research = layout.get("research")
+    research = Layout.default().get("research")
 
     assert research is not None
     assert research.max_bytes == 16384
-    others = [layout.get(name) for name in layout.types if name != "research"]
-    assert research.max_bytes > max(spec.max_bytes for spec in others if spec)
+
+
+def test_a_note_that_grows_with_its_history_has_a_far_higher_reference_size():
+    """A workstream, a task or a running-record decision grows by design.
+
+    Section 9 of the guide says so in as many words. A reference size that
+    treats them like a note about a single subject turns the warning into
+    noise, and a warning that fires on a quarter of a base is not read.
+    """
+    layout = Layout.default()
+
+    for note_type in (
+        "workstream",
+        "task",
+        "case",
+        "decision",
+        "timeline-daily",
+        "timeline-monthly",
+        "comms",
+        "index",
+    ):
+        spec = layout.get(note_type)
+        assert spec is not None, note_type
+        assert spec.max_bytes == 32768, note_type
+
+    # The note about one subject stays tight: there, size means two subjects
+    # ended up in the same note.
+    for note_type in ("person", "org", "project", "tool", "fact"):
+        spec = layout.get(note_type)
+        assert spec is not None, note_type
+        assert spec.max_bytes == 2048, note_type

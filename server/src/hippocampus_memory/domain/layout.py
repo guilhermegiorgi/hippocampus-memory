@@ -173,6 +173,13 @@ def read_types_file(path: Path) -> list[TypeSpec]:
         raise StorageError(f"the file {path} of custom types is not valid: {exc}") from exc
 
 
+#: Reference size of the types that grow with their own dated history: a
+#: workstream, a decision kept as a running record, a task, a case, the daily
+#: and monthly logs, a conversation and the index. For them a note above the
+#: usual size is the type working as the guide describes, not a defect, so the
+#: size that is worth a warning sits far higher.
+ACCUMULATING_BYTES = 32768
+
 #: The default types of a base, as described in the guide.
 DEFAULT_TYPE_SPECS: tuple[TypeSpec, ...] = (
     TypeSpec("person", ("entities/people",), max_bytes=2048),
@@ -180,13 +187,13 @@ DEFAULT_TYPE_SPECS: tuple[TypeSpec, ...] = (
     TypeSpec("project", ("entities/projects",), max_bytes=2048),
     TypeSpec("tool", ("entities/tools",), max_bytes=2048),
     TypeSpec("fact", ("knowledge/facts",), max_bytes=2048),
-    TypeSpec("decision", ("knowledge/decisions",)),
+    TypeSpec("decision", ("knowledge/decisions",), max_bytes=ACCUMULATING_BYTES),
     TypeSpec("procedure", ("knowledge/procedures",)),
     TypeSpec("preference", ("knowledge/preferences",)),
-    # The widest note of the base, and on purpose: the convention asks a research
-    # note for the synthesis, every source with its address, the confidence and
-    # what stayed open. A study that outgrows this is a document that lives
-    # outside the base, with the note as the distillation that points to it.
+    # Wide on purpose: a research note holds the synthesis, every source with its
+    # address, the confidence and what stayed open. A study that outgrows this is
+    # a document living outside the base, with the note as the distillation that
+    # points to it.
     TypeSpec("research", ("knowledge/research",), max_bytes=16384, on_demand=True),
     TypeSpec(
         "workstream",
@@ -194,14 +201,14 @@ DEFAULT_TYPE_SPECS: tuple[TypeSpec, ...] = (
         required=("status",),
         status_folders=True,
         statuses=WORKSTREAM_STATUSES,
-        max_bytes=2048,
+        max_bytes=ACCUMULATING_BYTES,
     ),
     TypeSpec(
         "case",
         ("workstreams/cases",),
         required=("status",),
         statuses=CASE_STATUSES,
-        max_bytes=2048,
+        max_bytes=ACCUMULATING_BYTES,
         on_demand=True,
     ),
     TypeSpec(
@@ -210,12 +217,17 @@ DEFAULT_TYPE_SPECS: tuple[TypeSpec, ...] = (
         required=("status",),
         statuses=TASK_STATUSES,
         references=("workstream",),
-        max_bytes=2048,
+        max_bytes=ACCUMULATING_BYTES,
     ),
-    TypeSpec("timeline-daily", ("timeline/daily",), max_bytes=2048),
-    TypeSpec("timeline-monthly", ("timeline/monthly",), on_demand=True),
-    TypeSpec("comms", ("comms/chat",), required=("channel", "date")),
-    TypeSpec("index", (), fixed_filename="index.md"),
+    TypeSpec("timeline-daily", ("timeline/daily",), max_bytes=ACCUMULATING_BYTES),
+    TypeSpec(
+        "timeline-monthly",
+        ("timeline/monthly",),
+        max_bytes=ACCUMULATING_BYTES,
+        on_demand=True,
+    ),
+    TypeSpec("comms", ("comms/chat",), required=("channel", "date"), max_bytes=ACCUMULATING_BYTES),
+    TypeSpec("index", (), fixed_filename="index.md", max_bytes=ACCUMULATING_BYTES),
 )
 
 

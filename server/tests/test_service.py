@@ -406,6 +406,56 @@ def test_notes_changed_outside_the_service_are_seen(
     assert [hit["id"] for hit in service.find_notes("hand")["hits"]] == ["acme"]
 
 
+def test_the_size_warning_tells_a_note_that_grew_from_one_that_accumulates(
+    service: BrainService, owner: Agent
+):
+    """`note-large` is only worth reading if it means something is wrong.
+
+    A workstream of 12 KB is the guide's own example of legitimate growth,
+    while a person of 6 KB is two subjects in one note. Before, both were
+    reported, and the warning fired on a quarter of a real base.
+    """
+    long_history = "\n".join(f"- 2026-01-{day:02d} something happened." for day in range(1, 29))
+    service.write_note(
+        owner,
+        "renewal",
+        "workstream",
+        f"# Renewal\n\nContract renewal.\n\n**State (2026-01-31):** running.\n\n{long_history * 9}",
+        fields={"status": "active"},
+    )
+    service.write_note(owner, "ana", "person", f"# Ana\n\nA contact.\n\n{long_history * 3}")
+
+    reported = {
+        issue["path"] for issue in service.lint()["issues"] if issue["code"] == "note-large"
+    }
+
+    assert "entities/people/ana.md" in reported
+    assert "workstreams/active/renewal.md" not in reported
+
+
+def test_a_note_that_accumulates_is_still_reported_once_it_is_far_too_large(
+    service: BrainService, owner: Agent
+):
+    """The high reference size is a higher bar, not the warning switched off.
+
+    Past it, the guide's answer is to summarize the oldest state blocks, and
+    the message says so instead of asking for a split by subject.
+    """
+    bulk = "- 2026-01-01 something happened, at some length, with a reason.\n" * 700
+    service.write_note(
+        owner,
+        "renewal",
+        "workstream",
+        f"# Renewal\n\nContract renewal.\n\n**State (2026-01-31):** running.\n\n{bulk}",
+        fields={"status": "active"},
+    )
+
+    large = [issue for issue in service.lint()["issues"] if issue["code"] == "note-large"]
+
+    assert [issue["path"] for issue in large] == ["workstreams/active/renewal.md"]
+    assert "summarize its oldest dated blocks" in large[0]["message"]
+
+
 def test_lint_reports_every_problem_in_the_base(
     service: BrainService, owner: Agent, base_root: Path
 ):
