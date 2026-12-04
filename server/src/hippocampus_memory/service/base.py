@@ -33,6 +33,7 @@ from ..storage.base import BrainBase
 from ..storage.embeddings import Embedder
 from ..storage.git import GitBackend
 from ..storage.inbox import InboxStore
+from ..storage.presence import PresenceStore
 from ..storage.search import NoteMeta, SearchIndex
 from ..storage.vectors import VectorStore
 
@@ -79,6 +80,13 @@ class Limits:
     max_chunk_characters: int = 8000
     #: Largest number of chunks returned by one search.
     max_document_hits: int = 20
+    #: Largest number of live sessions one agent may publish as present.
+    max_sessions: int = 50
+    #: Largest accepted size of a text published with a session: its key, its
+    #: label and what it last did.
+    max_presence_characters: int = 200
+    #: How long a published session stays present without being renewed.
+    presence_seconds: int = 120
 
 
 class ServiceCore:
@@ -108,6 +116,9 @@ class ServiceCore:
         #: The chunks of the ingested documents. They are not part of the base
         #: either: they live in their own file, outside the graph and the backup.
         self.vectors = vectors if vectors is not None else VectorStore()
+        #: Which sessions are working right now. The only state of the service
+        #: that is never written down: it lives in memory and expires by itself.
+        self.presence = PresenceStore()
         #: What turns text into vectors, or ``None`` when no key is configured.
         #: Everything else in the service works without it.
         self.embedder = embedder
@@ -116,6 +127,7 @@ class ServiceCore:
         self.declared_agents = list(declared_agents)
         self.clock = clock if clock is not None else Clock()
         self.limits = limits if limits is not None else Limits()
+        self.presence.seconds = self.limits.presence_seconds
         self._lock = threading.RLock()
         self._listeners: list[Callable[[str], None]] = []
         self._timezone_key: Any = _UNREAD

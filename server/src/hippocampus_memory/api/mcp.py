@@ -471,6 +471,28 @@ def build_mcp(
             lambda: service.list_inbox(identity.current(), status, limit, identity.scope())
         )
 
+    @mcp.tool(annotations=_READ_ONLY)
+    def get_presence(scope: str | None = None) -> dict[str, Any]:
+        """The sessions of every agent that are working right now.
+
+        Presence says who is at a keyboard this minute; a task says what there is to do. It is
+        held in memory only and a session disappears from it shortly after it stops publishing,
+        so it is never evidence that work happened — the task is. Publishing is done over REST
+        by whatever runs the sessions, not from here.
+
+        Unlike `list_tasks` and `list_inbox`, this is not narrowed by the project of your own
+        session: ask for one with `scope`.
+
+        Args:
+            scope: Only the sessions of this project, as a path. A session inside a subfolder
+                of it counts. Left out, every live session is returned.
+
+        Returns:
+            The live sessions, when each was last seen and when it expires, and the service's
+            own clock to compare against.
+        """
+        return perform(lambda: service.list_presence(scope))
+
     @mcp.tool(annotations=_IDEMPOTENT)
     def mark_messages_read(ids: list[str] | None = None) -> dict[str, Any]:
         """Mark messages of your inbox as read.
