@@ -13,6 +13,7 @@ Thumbs.db
 
 # Arquivos gerados pelo serviço e pelas ferramentas de desenvolvimento
 .hippocampus/
+.simplicio/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
