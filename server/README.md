@@ -171,7 +171,7 @@ to Docker with `--env-file`.
 | `HIPPOCAMPUS_EMBEDDING_PROVIDER` | `voyage` | Which service turns documents into vectors: `voyage`, or `openai` for OpenAI and everything that copies its request shape. |
 | `HIPPOCAMPUS_EMBEDDING_API_KEY` | none | Key of that service. With neither this nor a URL, documents cannot be ingested or searched; the rest of the service works as before. |
 | `HIPPOCAMPUS_EMBEDDING_MODEL` | the provider's own | Model that produces the vectors, such as `voyage-4-large` or `text-embedding-3-small`. |
-| `HIPPOCAMPUS_EMBEDDING_URL` | the provider's own | Address of the endpoint, to reach a local server, a proxy or a region of your own. An address on its own turns the feature on, for a server that asks for no key. |
+| `HIPPOCAMPUS_EMBEDDING_URL` | the provider's own | The **full address of the endpoint**, such as `http://127.0.0.1:8080/v1/embeddings`, and not the base address of the provider: `https://api.voyageai.com/v1` fails with 404. Leave it out with a known provider. An address on its own turns the feature on, for a server that asks for no key. |
 | `HIPPOCAMPUS_VECTORS_STORE` | `vectors.sqlite3` in the data folder | File holding the chunks of documents and their vectors. Outside the base and the backup. |
 | `HIPPOCAMPUS_REQUIRE_AUTH` | `true` | `false` turns authentication off, and every request is then treated as made by the owner. For a local, single-user machine only. |
 | `HIPPOCAMPUS_GIT` | `auto` | `auto` commits when the base is inside a git repository, `on` requires one, and `off` never commits. |

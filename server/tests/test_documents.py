@@ -508,3 +508,20 @@ def test_a_local_server_that_asks_for_no_credential_is_reachable():
         embedder.embed_query("anything")
 
     assert "authorization" not in seen[0].headers
+
+
+def test_a_failed_call_names_the_address_it_used():
+    """A 404 is almost always the wrong address, so the message has to show it."""
+    embedder = HttpEmbedder(
+        OPENAI,
+        "a-key-invented-for-the-tests",
+        url="https://api.voyageai.com/v1",
+        transport=httpx.MockTransport(lambda request: httpx.Response(404, text="Not Found")),
+    )
+
+    with pytest.raises(EmbeddingError) as failed:
+        with embedder:
+            embedder.embed_query("anything")
+
+    assert "https://api.voyageai.com/v1" in failed.value.message
+    assert "status 404" in failed.value.message

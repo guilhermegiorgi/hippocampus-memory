@@ -52,8 +52,9 @@ Numa sessão, leia o guia inteiro antes de agir. Ele é o primeiro passo do prot
 │   ├── facts/
 │   ├── decisions/
 │   ├── procedures/
-│   └── preferences/
-│       └── <agente>/   regras de como um agente específico deve operar
+│   ├── preferences/
+│   │   └── <agente>/   regras de como um agente específico deve operar
+│   └── research/       estudos aprofundados, com fontes e grau de confiança
 ├── workstreams/        o que está em movimento
 │   ├── active/
 │   ├── completed/
@@ -75,6 +76,7 @@ Os arquivos da raiz não são notas. `AGENTS.md` é este guia. Toda ferramenta q
 | `knowledge/decisions/` | O que foi decidido, e o que foi descartado? | até 3 KB |
 | `knowledge/procedures/` | Como se faz? | até 3 KB |
 | `knowledge/preferences/` | Como a pessoa quer que as coisas sejam feitas? | até 3 KB |
+| `knowledge/research/` | O que se estudou a fundo, e com que confiança? | até 4 KB |
 | `workstreams/` | O que está em movimento, e em que ponto está? | 2 KB, e cresce com o histórico |
 | `workstreams/tasks/` | O que há para fazer, quem faz e em que ponto está? | até 2 KB |
 | `workstreams/cases/` | O que aconteceu com esta ocorrência, e como se resolveu? | até 2 KB |
@@ -132,6 +134,8 @@ A base cria outros tipos (`place`, `document`, `event`, `term`) quando surge um 
 **Procedimento.** Passos numerados, a ordem de ativação, as configurações envolvidas e as armadilhas já encontradas. Um roteiro de deploy, de teste ou de rollback é um procedimento. Também o é um roteiro de diagnóstico ou de escalonamento no atendimento.
 
 **Preferência.** Cada regra nasce de um episódio. O texto traz a regra, a citação literal que a originou, a data e o canal. Quando o agente generaliza a regra para além do episódio, ele escreve que se trata de uma inferência. As preferências se dividem em dois grupos: as que tratam de entregáveis, e as que tratam de como um agente deve operar. As segundas ficam em `preferences/<agente>/`, porque uma regra dada a um agente num canal nem sempre vale para outro.
+
+**Pesquisa.** Um estudo aprofundado sobre uma pergunta, guardado inteiro para que outro agente não refaça o trabalho. Traz, nesta ordem: a pergunta original; o achado, como síntese e não como colagem; as fontes, cada uma com o seu endereço; a data em que foi feita; e o grau de confiança — alto, médio ou baixo — com uma linha dizendo por quê. Distingue-se do fato: o fato é uma verdade só, verificada numa data; a pesquisa é o estudo que levou a ela, com o caminho à vista e o que ficou em dúvida. O que as fontes disseram vem separado do que o agente inferiu, e afirmação sem fonte vem marcada como inferência. Anexo pesado — PDF, dataset, vídeo — fica fora da base, citado por endereço ou caminho, e pode ser ingerido ao lado dela para consulta por significado (seção 7). Quando o estudo leva a uma decisão da pessoa dona, a decisão vira nota própria que aponta para a pesquisa; a nota de pesquisa não é editada para virar decisão.
 
 **Frente.** O parágrafo inicial diz o que é, para quem e quando foi pedido. Vêm em seguida um bloco de estado com data, uma lista do que está em aberto e de quem depende, e um apontador para a conversa que originou a frente. O status está em dois lugares: na subpasta e no campo `status`. A frente concluída recebe ainda uma linha `Outcome`.
 
@@ -537,6 +541,27 @@ author: <agente>
 # <Assunto>
 
 - **<Regra em uma frase>.** <Episódio que a originou: citação literal, data e canal>. <Onde vale. Se a generalização for do agente, escrever "(inferred)">.
+```
+
+Pesquisa:
+
+```markdown
+---
+id: <assunto da pesquisa>
+type: research
+aliases: [<como a pessoa se refere ao estudo>]
+author: <agente>
+---
+# <A pergunta, em uma frase> (aaaa-mm-dd)
+
+<A pergunta original, como foi feita, e por quem.>
+
+**Findings:** <o achado, como síntese. O que veio das fontes vem separado do que o agente inferiu>.
+**Sources:** <uma por linha, com o endereço>.
+**Confidence:** high | medium | low — <por quê, em uma linha>.
+**Unknown:** <o que o estudo não respondeu>.
+
+Related: [[<entidade>]], [[<frente>]].
 ```
 
 Frente:

@@ -251,8 +251,12 @@ class HttpEmbedder:
                 f"{self.provider_profile.label} refused the credential: check"
                 f" {KEY_SETTING}. It answered: {reason}"
             )
+        # The address is named on purpose: it is not a secret, and a 404 is
+        # almost always HIPPOCAMPUS_EMBEDDING_URL pointing at the base address
+        # of the provider instead of at its endpoint.
         return EmbeddingError(
-            f"{self.provider_profile.label} answered with status {response.status_code}: {reason}"
+            f"{self.provider_profile.label} answered with status"
+            f" {response.status_code} at {self.url}: {reason}"
         )
 
     def _reason(self, response: httpx.Response) -> str:
