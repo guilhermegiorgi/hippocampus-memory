@@ -407,6 +407,12 @@ class TaskUpdateRequest(_Model):
         description="Why the task changed, written on the task as a dated entry. Required to mark"
         " a task blocked, done or dropped.",
     )
+    scope: str | None = Field(
+        default=None,
+        description="The project the task belongs to, as a path. It wins over the repos of its"
+        " workstream. An empty text removes it, and the task goes back to following its"
+        " workstream.",
+    )
 
 
 class TaskHandoffRequest(_Model):

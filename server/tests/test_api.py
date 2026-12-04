@@ -302,6 +302,28 @@ async def test_search_and_tasks_take_a_persona_over_rest(client):
     assert removed.json()["task"]["persona"] is None
 
 
+async def test_the_project_of_a_task_is_set_and_cleared_over_rest(client):
+    """The project of a task that already exists is settled through this route.
+
+    It is the only way to address work whose workstream spans no single
+    project, so it has to survive the REST layer, where the field is new.
+    """
+    await client.post("/v1/tasks", json={"id": "paint", "title": "Paint it"})
+
+    changed = await client.patch("/v1/tasks/paint", json={"scope": "/srv/acme/"})
+    assert changed.json()["task"]["scope"] == "/srv/acme"
+    assert "scope: none → /srv/acme" in changed.json()["entry"]
+
+    here = await client.get("/v1/tasks", headers={"X-Hippocampus-Scope": "/srv/beta"})
+    assert [task["id"] for task in here.json()["tasks"]] == []
+    assert [task["id"] for task in here.json()["other_scopes"]] == ["paint"]
+
+    removed = await client.patch("/v1/tasks/paint", json={"scope": ""})
+    assert removed.json()["task"]["scope"] is None
+    back = await client.get("/v1/tasks", headers={"X-Hippocampus-Scope": "/srv/beta"})
+    assert [task["id"] for task in back.json()["tasks"]] == ["paint"]
+
+
 PERSONA_HEADER = {"X-Hippocampus-Persona": "script"}
 
 

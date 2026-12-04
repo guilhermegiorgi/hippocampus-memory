@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from hippocampus_memory.domain.errors import BadRequestError, PermissionDeniedError
 from hippocampus_memory.rules.auth import Agent
 from hippocampus_memory.rules.scope import matches_any, normalize_scope, scopes_match
 from hippocampus_memory.service import BrainService
@@ -245,3 +246,109 @@ def test_what_the_caller_states_outranks_everything(service: BrainService, owner
     )
 
     assert [task["id"] for task in service.list_tasks(scope=OTHER)["tasks"]] == ["stated"]
+
+
+# -- Addressing a task that already exists ----------------------------------------
+
+
+def test_the_agent_holding_a_task_can_say_which_project_it_belongs_to(
+    service: BrainService, owner: Agent, collaborator: Agent
+):
+    """Without this there is no way to address a task that already exists.
+
+    A task takes the projects of its workstream, and a workstream that spans
+    none — or spans several — leaves its tasks visible to every session. The
+    project is written on the workstream, not on the task, so the only way to
+    settle one task is to say so on the task itself.
+    """
+    service.create_task(owner, "paint-it", "Paint it", assignee=collaborator.id)
+    assert [task["id"] for task in service.list_tasks(scope=OTHER)["tasks"]] == ["paint-it"]
+
+    service.update_task(collaborator, "paint-it", scope=ONE)
+
+    here = service.list_tasks(scope=ONE)
+    there = service.list_tasks(scope=OTHER)
+    assert [task["id"] for task in here["tasks"]] == ["paint-it"]
+    assert [task["id"] for task in there["tasks"]] == []
+    assert [task["id"] for task in there["other_scopes"]] == ["paint-it"]
+
+
+def test_the_change_of_project_is_written_on_the_task_like_every_other_change(
+    service: BrainService, owner: Agent
+):
+    """A task is a record of who did what: a silent change of address is not one."""
+    service.create_task(owner, "paint-it", "Paint it")
+
+    written = service.update_task(owner, "paint-it", scope=ONE)
+
+    assert f"scope: none → {ONE}" in written["entry"]
+    assert service.read_note("paint-it")["frontmatter"]["scope"] == ONE
+
+
+def test_an_empty_project_puts_the_task_back_under_its_workstream(
+    service: BrainService, owner: Agent
+):
+    """Addressing a task to the wrong project must be undoable.
+
+    With its own project gone the task follows its workstream again, which is
+    where it started: nothing is stranded by a mistake.
+    """
+    plan(service, owner, "acme-rollout", [ONE])
+    service.create_task(owner, "ship-acme", "Ship it", workstream="acme-rollout", scope=OTHER)
+    assert [task["id"] for task in service.list_tasks(scope=ONE)["tasks"]] == []
+
+    service.update_task(owner, "ship-acme", scope="")
+
+    assert [task["id"] for task in service.list_tasks(scope=ONE)["tasks"]] == ["ship-acme"]
+    assert [task["id"] for task in service.list_tasks(scope=OTHER)["other_scopes"]] == ["ship-acme"]
+
+
+def test_an_agent_that_does_not_hold_a_task_cannot_move_it_out_of_sight(
+    service: BrainService, owner: Agent, collaborator: Agent
+):
+    """The point of the whole feature, turned against it.
+
+    Changing the project of a task is how it is hidden from whoever holds it.
+    It therefore obeys the rule that already governs status and assignee, and
+    is not a wider power than those. Note what this does *not* cover: sessions
+    that share a token are one agent to this check, so one of them can
+    re-address the work of another. What keeps them apart is that the value is
+    never read from the session's header, and that the change is written down.
+    """
+    service.create_task(owner, "not-yours", "Held by someone else", assignee=owner.id)
+
+    with pytest.raises(PermissionDeniedError):
+        service.update_task(collaborator, "not-yours", scope=OTHER)
+
+    assert service.read_note("not-yours")["frontmatter"].get("scope") is None
+
+
+def test_a_project_that_is_not_a_short_line_is_refused(service: BrainService, owner: Agent):
+    """The shape is checked; the path itself never is."""
+    service.create_task(owner, "paint-it", "Paint it")
+
+    with pytest.raises(BadRequestError):
+        service.update_task(owner, "paint-it", scope="x" * 500)
+
+
+def test_a_note_on_a_task_leaves_its_project_exactly_as_it_was(service: BrainService, owner: Agent):
+    """Every update rewrites the frontmatter, so silence has to mean silence.
+
+    A scope written by hand may be a list, as ``repos`` is on a workstream.
+    Reading it back as text to rewrite it would flatten it into the printed
+    form of a list, and the task would quietly stop matching its project.
+    """
+    service.create_task(owner, "paint-it", "Paint it")
+    service.write_note(
+        owner,
+        "paint-it",
+        "task",
+        "# Paint it\n\nPaint it.\n\n**Done when:** painted.",
+        fields={"status": "open", "scope": [ONE, OTHER]},
+    )
+
+    service.update_task(owner, "paint-it", note="Still going.")
+
+    assert service.read_note("paint-it")["frontmatter"]["scope"] == [ONE, OTHER]
+    assert [task["id"] for task in service.list_tasks(scope=ONE)["tasks"]] == ["paint-it"]
+    assert [task["id"] for task in service.list_tasks(scope=OTHER)["tasks"]] == ["paint-it"]
