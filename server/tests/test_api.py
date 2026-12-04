@@ -326,6 +326,23 @@ async def test_the_project_of_a_task_is_set_and_cleared_over_rest(client):
     assert [task["id"] for task in back.json()["tasks"]] == ["paint"]
 
 
+async def test_a_task_is_set_aside_and_brought_back_over_rest(client):
+    created = await client.post(
+        "/v1/tasks", json={"id": "paint", "title": "Paint it", "defer_until": "2026-12-08"}
+    )
+    assert created.json()["task"]["defer_until"] == "2026-12-08"
+    assert created.json()["task"]["opened_at"] == "2026-12-03 14:05"
+
+    listed = await client.get("/v1/tasks")
+    assert [task["defer_until"] for task in listed.json()["tasks"]] == ["2026-12-08"]
+
+    removed = await client.patch("/v1/tasks/paint", json={"defer_until": ""})
+    assert removed.json()["task"]["defer_until"] is None
+
+    gone = await client.patch("/v1/tasks/paint", json={"defer_until": "2020-01-01"})
+    assert gone.status_code == 400
+
+
 PERSONA_HEADER = {"X-Hippocampus-Persona": "script"}
 
 

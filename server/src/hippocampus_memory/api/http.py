@@ -398,6 +398,7 @@ def register_routes(
             persona=identity.persona_for(payload.persona),
             scope=payload.scope,
             session_scope=identity.scope(),
+            defer_until=payload.defer_until,
         )
 
     @tasks.patch(
@@ -418,6 +419,7 @@ def register_routes(
             note=payload.note,
             persona=payload.persona,
             scope=payload.scope,
+            defer_until=payload.defer_until,
         )
 
     @tasks.post(
