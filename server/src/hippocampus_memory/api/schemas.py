@@ -811,6 +811,12 @@ class ChangeRecord(_Model):
     persona: str | None = Field(
         default=None, description="The persona it was declared under, when there is one."
     )
+    workstream: str | None = Field(
+        default=None,
+        description="The workstream it belongs to: the workstream itself, or the one a task or"
+        " a note declares. Null when it belongs to none. Work that lives in no repository has"
+        " no project to route by, and is routed by this instead.",
+    )
     title: str = Field(
         description="A short line saying what the change was. Never the content, and for a"
         " message never its body: the recipient reads that with `list_inbox`."

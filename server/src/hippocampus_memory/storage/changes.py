@@ -98,6 +98,11 @@ class Change:
     scopes: list[str] = field(default_factory=list)
     #: The persona the change was declared under, when there is one.
     persona: str | None = None
+    #: Id of the workstream the change belongs to: the workstream itself, the
+    #: one a task or a note declares, or ``None`` when it belongs to none. It
+    #: is how work that lives in no repository is routed, since such work has
+    #: no project path to give.
+    workstream: str | None = None
 
     @property
     def scope(self) -> str | None:
@@ -119,6 +124,7 @@ class Change:
             "scope": self.scope,
             "scopes": list(self.scopes),
             "persona": self.persona,
+            "workstream": self.workstream,
             "title": self.title,
             "created_at": self.created_at,
         }
@@ -274,6 +280,7 @@ class ChangeLog:
                 task=row.get("task"),
                 scopes=[str(scope) for scope in row.get("scopes") or []],
                 persona=row.get("persona"),
+                workstream=row.get("workstream"),
             )
         except (KeyError, TypeError, ValueError):
             return None

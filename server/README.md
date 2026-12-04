@@ -501,7 +501,7 @@ GET /v1/changes?since=3f9a1c42.117&limit=100&scope=/srv/acme
 {"changes": [
    {"id": "ship-it", "kind": "task", "agent": "atlas", "to": "support-bot",
     "task": "ship-it", "scope": "/srv/acme", "scopes": ["/srv/acme"],
-    "persona": null, "title": "status: open → doing",
+    "persona": null, "workstream": "release", "title": "status: open → doing",
     "created_at": "2026-12-04T18:41:07+00:00"}],
  "count": 1, "next_cursor": "3f9a1c42.118", "gap": false, "scanned": 1,
  "scope": "/srv/acme"}
@@ -516,6 +516,13 @@ GET /v1/changes?since=3f9a1c42.117&limit=100&scope=/srv/acme
   `message` for a direct message that arrived. A dated entry on a task is the
   change a reader watching statuses would miss, so it names the task it landed
   on.
+- **Two ways to route: the project and the workstream.** `scope` is a
+  repository path, the same one a session sends, taken from the task or from
+  the `repos` of its workstream. `workstream` is the id of the workstream the
+  change belongs to: the workstream itself, or the one a task or a note
+  declares. Work that lives in no repository, such as a lead or a campaign,
+  has no path to give and is routed by its workstream. A note that belongs to
+  no workstream, such as a person or a fact, names neither.
 - **The cursor is opaque, and the only thing to do with it is send it back.**
   It is a position in a sequence that only goes up, not a clock: a clock
   repeats when it is set back, and two writes in the same second would be

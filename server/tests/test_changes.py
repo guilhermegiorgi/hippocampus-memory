@@ -130,6 +130,63 @@ def test_a_message_never_carries_its_body(service: BrainService, owner: Agent):
         assert "exposed" not in str(change["title"])
 
 
+def test_a_change_inside_a_workstream_names_it(
+    service: BrainService, collaborator: Agent, curator: Agent
+):
+    """Work that lives in no repository is routed by its workstream.
+
+    A lead, a client, a campaign: none of them has a project path, so the
+    workstream is the only thing a squad can filter them by.
+    """
+    start = service.list_changes(collaborator)["next_cursor"]
+    service.write_note(
+        curator,
+        "a-lead",
+        "workstream",
+        "# A lead\n\nA sale in motion.\n",
+        fields={"status": "active"},
+    )
+    service.append_entry(collaborator, "a-lead", "the meeting was moved")
+    service.write_note(collaborator, "lead-price", "fact", NOTE, fields={"workstream": "a-lead"})
+    service.append_entry(collaborator, "lead-price", "confirmed by phone")
+    service.create_task(collaborator, "call-lead", "Call", "Done.", workstream="a-lead")
+    service.append_entry(collaborator, "call-lead", "no answer")
+
+    changes = service.list_changes(collaborator, since=start)["changes"]
+
+    assert [change["workstream"] for change in changes] == ["a-lead"] * 6
+
+
+def test_a_workstream_names_its_projects_when_it_is_written(
+    service: BrainService, collaborator: Agent, curator: Agent
+):
+    start = service.list_changes(collaborator)["next_cursor"]
+    service.write_note(
+        curator,
+        "a-front",
+        "workstream",
+        "# A front\n\nWhat is in motion.\n",
+        fields={"status": "active", "repos": [ONE]},
+    )
+    service.write_note(collaborator, "front-fact", "fact", NOTE, fields={"workstream": "a-front"})
+
+    changes = service.list_changes(collaborator, since=start)["changes"]
+
+    assert [change["scopes"] for change in changes] == [[ONE], [ONE]]
+
+
+def test_a_note_in_no_workstream_names_none(service: BrainService, collaborator: Agent):
+    start = service.list_changes(collaborator)["next_cursor"]
+    service.write_note(collaborator, "a-person", "person", "# A person\n\nA contact.\n")
+    service.append_entry(collaborator, "a-person", "called back")
+    service.append_entry(collaborator, "timeline", "a quiet day")
+
+    changes = service.list_changes(collaborator, since=start)["changes"]
+
+    assert [change["workstream"] for change in changes] == [None, None, None]
+    assert [change["scope"] for change in changes] == [None, None, None]
+
+
 # -- Who is shown what ----------------------------------------------------------
 
 

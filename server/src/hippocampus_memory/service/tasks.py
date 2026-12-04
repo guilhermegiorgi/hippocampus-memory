@@ -525,6 +525,7 @@ class TaskOperations(ServiceCore):
             "task": task_id,
             "scopes": own or self.repos_of_workstream(workstream),
             "persona": persona,
+            "workstream": workstream,
         }
 
     def _repos_by_workstream(self, tasks: list[Note]) -> dict[str, list[str]]:
