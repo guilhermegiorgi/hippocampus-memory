@@ -229,16 +229,23 @@ class TaskOperations(ServiceCore):
         due: str | None = None,
         note: str | None = None,
         persona: str | None = None,
+        scope: str | None = None,
     ) -> dict[str, Any]:
-        """Change the status, the assignee, the due date or the persona of a task, or add a note.
+        """Change the status, assignee, due date, persona or project of a task, or add a note.
 
         The agent a task is assigned to may change it; so may the owner and the
         curator. Taking a task that nobody holds needs only ``status="doing"``:
         it is then assigned to the caller. A task is marked ``blocked``,
         ``done`` or ``dropped`` only with a ``note`` that says why, and only its
-        assignee, the owner or the curator may finish it. ``assignee``, ``due``
-        or ``persona`` given as an empty text removes the value. Every change is
-        one dated entry on the task.
+        assignee, the owner or the curator may finish it. ``assignee``, ``due``,
+        ``persona`` or ``scope`` given as an empty text removes the value. Every
+        change is one dated entry on the task.
+
+        ``scope`` is the project the task belongs to, and it is changed here by
+        the same people who may change the rest, and no one else: a session
+        cannot move another session's task out of its sight. It is the only way
+        to address a task that already exists, since the project it inherits
+        from its workstream is written on the workstream, not on the task.
         """
         note_text = (note or "").strip()
         with self._lock:
@@ -299,6 +306,15 @@ class TaskOperations(ServiceCore):
                 if new_persona != (task.persona or None):
                     changes.append(f"persona: {task.persona or 'none'} → {new_persona or 'none'}")
             fields["persona"] = new_persona
+
+            new_scope = _field(task, "scope")
+            if scope is not None:
+                new_scope = self._check_scope(scope)
+                if new_scope != _field(task, "scope"):
+                    changes.append(
+                        f"scope: {_field(task, 'scope') or 'none'} → {new_scope or 'none'}"
+                    )
+            fields["scope"] = new_scope
 
             if not changes and not note_text:
                 raise BadRequestError(

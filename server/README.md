@@ -268,9 +268,10 @@ X-Hippocampus-Persona: script
   same header.
 - What the call says always wins, including an empty text, which is how a
   session with a header writes something under no persona at all.
-- `update_task` never takes it. A session that only adds a note to a task would
-  otherwise relabel a task that is not its own; to change the persona of a
-  task, say so.
+- `update_task` never takes it from the header. A session that only adds a note
+  to a task would otherwise relabel a task that is not its own; to change the
+  persona of a task, say so in the call. (The project of a task is different:
+  it is changed after the fact, and the next section says why.)
 - It is declared, never checked, exactly like the field. A header proves
   nothing about who is writing: the token remains the identity.
 
@@ -305,6 +306,14 @@ X-Hippocampus-Scope: /srv/acme
   declares none. Where an agent is sitting is weak evidence next to what a
   workstream says about itself: letting it win would address the task to
   whoever typed it rather than to whoever the work belongs to.
+- **A task that already exists is addressed with `update_task`.** The project
+  it inherits is written on its workstream, not on itself, so a task whose
+  workstream spans no single project — or spans several — could otherwise
+  never be settled. The people who may change the rest of the task may change
+  this, and no one else: moving a task to another project is how it is hidden
+  from the session holding it, so it is not a wider power than changing the
+  assignee. An empty text removes it and the task follows its workstream
+  again, because addressing one to the wrong project has to be undoable.
 - **A message says its project on purpose**, with `scope` on `send_message`,
   and never takes it from the sender: the project of the sender is not the
   project of the reader.

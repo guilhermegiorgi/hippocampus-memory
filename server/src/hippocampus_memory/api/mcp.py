@@ -631,8 +631,9 @@ def build_mcp(
         due: str | None = None,
         note: str | None = None,
         persona: str | None = None,
+        scope: str | None = None,
     ) -> dict[str, Any]:
-        """Change the status, the assignee, the due date or the persona of a task, or add a
+        """Change the status, assignee, due date, persona or project of a task, or add a
         note to it.
 
         Only the agent holding the task, the owner and the curator may change it. Taking a
@@ -650,13 +651,25 @@ def build_mcp(
             note: Why the task changed. Required to mark a task blocked, done or dropped.
             persona: The function the task is declared under, as a short text on one line.
                 An empty text removes it.
+            scope: The project the task belongs to, as a path. It wins over the `repos` of
+                its workstream, and it is how a task that already exists is addressed to
+                one project. An empty text removes it, and the task follows its workstream
+                again. Only the people who may change the task may change this, so a
+                session cannot move another session's task out of its sight.
 
         Returns:
             The task as written, the dated entry added to it and the git commit, if any.
         """
         return perform(
             lambda: service.update_task(
-                identity.current(), task_id, status, assignee, due, note, persona=persona
+                identity.current(),
+                task_id,
+                status,
+                assignee,
+                due,
+                note,
+                persona=persona,
+                scope=scope,
             )
         )
 

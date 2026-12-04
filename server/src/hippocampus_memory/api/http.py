@@ -400,7 +400,7 @@ def register_routes(
     @tasks.patch(
         "/tasks/{task_id}",
         response_model=TaskUpdateResponse,
-        summary="Change the status, the assignee, the due date or the persona of a task, or add a"
+        summary="Change the status, assignee, due date, persona or project of a task, or add a"
         " note.",
     )
     def update_task(task_id: str, payload: TaskUpdateRequest) -> dict[str, Any]:
@@ -414,6 +414,7 @@ def register_routes(
             due=payload.due,
             note=payload.note,
             persona=payload.persona,
+            scope=payload.scope,
         )
 
     @tasks.post(
