@@ -60,6 +60,10 @@ Documents (a PDF, a dataset, long material) are not notes and never become notes
 with `ingest_document` and ask it questions with `search_documents`, which returns the passages
 that answer them. What is worth keeping from a document you then write as a note that points at
 it. `find_notes` searches the base; `search_documents` searches the documents.
+One token may run several sessions at once, one per project. A listing then splits what it
+returns: the main list is the work of your project and the work that names none, and
+`other_scopes` is the work of the same agent in another project. Read `other_scopes` if you need
+to, but never take it as your own, and never answer for the session it belongs to.
 To reach another agent about something urgent that cannot wait, use `send_message`; read your own
 messages with `list_inbox` and `mark_messages_read`. A message is not a note and stays out of the
 base: anything that should last goes in a note, an entry or a task.
@@ -118,7 +122,11 @@ def build_mcp(
             workstreams, the tasks assigned to you and the size of the base. With a task,
             it also comes in full.
         """
-        return perform(lambda: service.get_context(task, include_guide, identity.current()))
+        return perform(
+            lambda: service.get_context(
+                task, include_guide, identity.current(), scope=identity.scope()
+            )
+        )
 
     @mcp.tool(annotations=_READ_ONLY)
     def find_notes(
@@ -338,7 +346,7 @@ def build_mcp(
     # -- Inbox ---------------------------------------------------------------------
 
     @mcp.tool(annotations=_APPEND_ONLY)
-    def send_message(to: str, body: str) -> dict[str, Any]:
+    def send_message(to: str, body: str, scope: str | None = None) -> dict[str, Any]:
         """Send a direct message to another agent, for urgent coordination that cannot wait.
 
         Use it for one-off coordination: a warning, a request to stop, a question that blocks
@@ -350,11 +358,14 @@ def build_mcp(
         Args:
             to: Id of the receiving agent, as `list_agents` shows it.
             body: The message, up to 4000 characters.
+            scope: The project the message is about, as a path, when the receiving agent runs
+                several sessions at once and only one of them should see it first. Say it on
+                purpose: your project is not the reader's.
 
         Returns:
             The message, with its id and the time it was sent.
         """
-        return perform(lambda: service.send_message(identity.current(), to, body))
+        return perform(lambda: service.send_message(identity.current(), to, body, scope))
 
     @mcp.tool(annotations=_IDEMPOTENT)
     def ingest_document(
@@ -456,7 +467,9 @@ def build_mcp(
         Returns:
             The messages, oldest first, and how many are unread.
         """
-        return perform(lambda: service.list_inbox(identity.current(), status, limit))
+        return perform(
+            lambda: service.list_inbox(identity.current(), status, limit, identity.scope())
+        )
 
     @mcp.tool(annotations=_IDEMPOTENT)
     def mark_messages_read(ids: list[str] | None = None) -> dict[str, Any]:
@@ -468,7 +481,9 @@ def build_mcp(
         Returns:
             The ids that were marked and how many messages are still unread.
         """
-        return perform(lambda: service.mark_messages_read(identity.current(), ids))
+        return perform(
+            lambda: service.mark_messages_read(identity.current(), ids, identity.scope())
+        )
 
     # -- Recorded procedures -------------------------------------------------------
 
@@ -549,7 +564,11 @@ def build_mcp(
             workstream and dates, and the workstreams they refer to. Read the text of a task with
             `read_note`.
         """
-        return perform(lambda: service.list_tasks(status, assignee, workstream, persona=persona))
+        return perform(
+            lambda: service.list_tasks(
+                status, assignee, workstream, persona=persona, scope=identity.scope()
+            )
+        )
 
     @mcp.tool(annotations=_APPEND_ONLY)
     def create_task(
@@ -561,6 +580,7 @@ def build_mcp(
         assignee: str | None = None,
         due: str | None = None,
         persona: str | None = None,
+        scope: str | None = None,
     ) -> dict[str, Any]:
         """Create a task. Every role may create one. The task starts as "open".
 
@@ -580,6 +600,8 @@ def build_mcp(
             persona: The function the task is declared under, such as "marketing": a short
                 text on one line, which you declare and the service does not check. Tasks
                 are then listed with the `persona` of `list_tasks`.
+            scope: The project the task belongs to, as a path. Left out, the task takes the
+                project of your session, and failing that the `repos` of its workstream.
 
         Returns:
             The task as written and the git commit, if any.
@@ -595,6 +617,7 @@ def build_mcp(
                 assignee=assignee,
                 due=due,
                 persona=identity.persona_for(persona),
+                scope=identity.scope_for(scope),
             )
         )
 

@@ -274,6 +274,43 @@ X-Hippocampus-Persona: script
 - It is declared, never checked, exactly like the field. A header proves
   nothing about who is writing: the token remains the identity.
 
+### One token, several sessions
+
+A token often runs several sessions at once, one per project. They share an
+inbox and a list of tasks, and nothing in a message says which of them it is
+for, so a session reads work assigned to another and starts it.
+
+A session says which project it is working on:
+
+```
+X-Hippocampus-Scope: /srv/acme
+```
+
+- **A scope is the path of a project**, and nothing more. The service runs in a
+  container, far from the machines these paths belong to: it never resolves a
+  scope, never follows it and never checks that it exists. It compares it as
+  text, and a session inside a subfolder matches the project it sits in.
+- **`list_tasks`, `list_inbox` and `get_context` split what they return.** The
+  main list holds the work of that project and the work that names none;
+  `other_scopes` holds the rest, which belongs to the same agent in another
+  project. It is set apart, never dropped — a listing that silently swallows
+  work is worse than no filter at all.
+- **A workstream declares its projects in `repos`, and a task inherits them.**
+  This is what makes routing work: the agent that assigns a task is often not
+  the one that will do it, and may know roles rather than paths. A task may
+  name a `scope` of its own, which wins.
+- **A task created by a session belongs to that session's project**, unless it
+  says otherwise. Nobody has to remember.
+- **A message says its project on purpose**, with `scope` on `send_message`,
+  and never takes it from the sender: the project of the sender is not the
+  project of the reader.
+- **`mark_messages_read` with no ids marks only what that session was shown.**
+  Otherwise one session would bury, for all the others, messages it never saw.
+- **A session that sends no header sees everything, as before.** Nothing is
+  migrated, and no existing client changes.
+- **It routes, it does not authorize.** The header is chosen by the client, so
+  it proves nothing about who is calling. Permissions stay with the token.
+
 ### Tasks
 
 A task is a note of type `task`, kept in `workstreams/tasks/`. Its `status` is

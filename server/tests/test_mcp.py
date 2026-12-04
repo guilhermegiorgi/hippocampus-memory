@@ -324,8 +324,6 @@ async def test_the_mcp_tools_take_the_persona_the_connection_declared(mcp_client
             "create_task", {"task_id": "cool-it", "title": "Cool it", "persona": "infrastructure"}
         )
 
-    assert json.loads(written.content[0].text)["note"]["frontmatter"]["persona"] == (
-        "architecture"
-    )
+    assert json.loads(written.content[0].text)["note"]["frontmatter"]["persona"] == ("architecture")
     assert json.loads(created.content[0].text)["task"]["persona"] == "architecture"
     assert json.loads(named.content[0].text)["task"]["persona"] == "infrastructure"

@@ -23,6 +23,7 @@ from fastmcp.server.dependencies import get_http_headers
 from ..domain.errors import AuthenticationError
 from ..domain.identity import new_token
 from ..rules.auth import Agent, TokenStore
+from ..rules.scope import normalize_scope
 
 #: The application wrapped by the middleware, called as ``app(scope, receive, send)``.
 _Authorizes = Callable[[dict[str, Any], Any, Any], Awaitable[None]]
@@ -37,6 +38,14 @@ _current_agent: ContextVar[Agent | None] = ContextVar("hippocampus_current_agent
 PERSONA_HEADER = "X-Hippocampus-Persona"
 
 _current_persona: ContextVar[str | None] = ContextVar("hippocampus_current_persona", default=None)
+
+#: Header through which a connection says which project it is working on, so
+#: that sessions that share a token do not read each other's tasks and
+#: messages as their own. Like the persona, it is declared by the caller and
+#: never checked: it routes, it does not authorize.
+SCOPE_HEADER = "X-Hippocampus-Scope"
+
+_current_scope: ContextVar[str | None] = ContextVar("hippocampus_current_scope", default=None)
 
 _WWW_AUTHENTICATE = 'Bearer realm="hippocampus"'
 
@@ -61,6 +70,16 @@ def acting_as(agent: Agent) -> Iterator[None]:
 
 
 @contextlib.contextmanager
+def declaring_scope(scope: str | None) -> Iterator[None]:
+    """Run the code inside the block with ``scope`` declared for the connection."""
+    token = _current_scope.set(normalize_scope(scope))
+    try:
+        yield
+    finally:
+        _current_scope.reset(token)
+
+
+@contextlib.contextmanager
 def declaring_persona(persona: str | None) -> Iterator[None]:
     """Run the code inside the block with ``persona`` declared for the connection.
 
@@ -77,10 +96,12 @@ def declaring_persona(persona: str | None) -> Iterator[None]:
 
 __all__ = [
     "PERSONA_HEADER",
+    "SCOPE_HEADER",
     "BearerTokenMiddleware",
     "RequestIdentity",
     "acting_as",
     "declaring_persona",
+    "declaring_scope",
     "current_agent",
     "new_token",
 ]
@@ -132,10 +153,13 @@ class BearerTokenMiddleware:
         state = scope.setdefault("state", {})
         state["agent"] = agent
         token = _current_agent.set(agent)
-        persona = _current_persona.set(_persona_header(scope.get("headers", ())))
+        raw = scope.get("headers", ())
+        persona = _current_persona.set(_read_header(raw, PERSONA_HEADER))
+        declared = _current_scope.set(normalize_scope(_read_header(raw, SCOPE_HEADER)))
         try:
             await self.app(scope, receive, send)
         finally:
+            _current_scope.reset(declared)
             _current_persona.reset(persona)
             _current_agent.reset(token)
 
@@ -147,9 +171,9 @@ class BearerTokenMiddleware:
         return self._store.authenticate(credential.strip())
 
 
-def _persona_header(raw: Any) -> str | None:
-    """Return the persona declared in raw ASGI ``headers``, or ``None``."""
-    wanted = PERSONA_HEADER.lower().encode()
+def _read_header(raw: Any, header: str) -> str | None:
+    """Return the value of ``header`` in raw ASGI headers, or ``None``."""
+    wanted = header.lower().encode()
     for name, value in raw:
         if name.lower() == wanted:
             declared = value.decode(errors="replace").strip()
@@ -218,6 +242,30 @@ class RequestIdentity:
             # Outside an MCP request there are no headers to read.
             return None
         return (headers.get(PERSONA_HEADER.lower()) or "").strip() or None
+
+    def scope(self) -> str | None:
+        """Return the project the connection declared, or ``None``.
+
+        It decides what the session is shown first, never what it may do.
+        """
+        declared = _current_scope.get()
+        if declared is not None:
+            return declared
+        try:
+            headers = get_http_headers(include_all=True)
+        except Exception:
+            # Outside an MCP request there are no headers to read.
+            return None
+        return normalize_scope(headers.get(SCOPE_HEADER.lower()))
+
+    def scope_for(self, given: str | None) -> str | None:
+        """Return the project of a call: what it asked for, or the connection's.
+
+        A task created by a session belongs, unless told otherwise, to the
+        project that session is working on. This is how most tasks get a
+        project at all: nobody has to remember.
+        """
+        return self.scope() if given is None else given
 
     def persona_for(self, given: str | None) -> str | None:
         """Return the persona of a call: what it asked for, or the connection's.

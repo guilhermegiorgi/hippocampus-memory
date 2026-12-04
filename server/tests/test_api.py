@@ -390,3 +390,46 @@ async def test_an_empty_persona_in_the_call_turns_the_header_off(client):
 
     assert written.json()["note"]["frontmatter"].get("persona") in (None, "")
     assert created.json()["task"]["persona"] is None
+
+
+async def test_the_project_a_session_declares_decides_what_it_is_shown(client):
+    """The header is read by the same middleware that authenticates, for REST and MCP alike.
+
+    Two sessions share this token. Each one asks for its tasks and gets its
+    own, with the other's set apart instead of mixed in.
+    """
+    for note_id, repo in (("acme-rollout", "/srv/acme"), ("beta-rollout", "/srv/beta")):
+        await client.put(
+            f"/v1/notes/{note_id}",
+            json={
+                "type": "workstream",
+                "body": f"# {note_id}\n\nWork.\n\n**State (2026-12-03):** running.",
+                "fields": {"status": "active", "repos": [repo]},
+            },
+        )
+    await client.post(
+        "/v1/tasks", json={"id": "ship-acme", "title": "A", "workstream": "acme-rollout"}
+    )
+    await client.post(
+        "/v1/tasks", json={"id": "ship-beta", "title": "B", "workstream": "beta-rollout"}
+    )
+
+    here = await client.get("/v1/tasks", headers={"X-Hippocampus-Scope": "/srv/acme/server"})
+    blind = await client.get("/v1/tasks")
+
+    assert [task["id"] for task in here.json()["tasks"]] == ["ship-acme"]
+    assert [task["id"] for task in here.json()["other_scopes"]] == ["ship-beta"]
+    # A session that declares nothing keeps seeing everything, as before.
+    assert sorted(task["id"] for task in blind.json()["tasks"]) == ["ship-acme", "ship-beta"]
+    assert (blind.json()["scope"], blind.json()["other_scopes"]) == (None, None)
+
+
+async def test_a_task_a_session_creates_belongs_to_the_project_it_is_working_on(client):
+    """Nobody has to remember: this is how most tasks get a project at all."""
+    created = await client.post(
+        "/v1/tasks",
+        json={"id": "fix-it", "title": "Fix it"},
+        headers={"X-Hippocampus-Scope": "/srv/acme"},
+    )
+
+    assert created.json()["task"]["scope"] == "/srv/acme"

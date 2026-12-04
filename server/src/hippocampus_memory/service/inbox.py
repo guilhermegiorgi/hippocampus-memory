@@ -16,6 +16,7 @@ from typing import Any
 
 from ..domain.errors import BadRequestError, InvalidContentError, NotFoundError
 from ..rules.auth import Agent
+from ..rules.scope import matches_any, normalize_scope
 from ..rules.secrets import find_secrets
 from .memory import MemoryOperations
 
@@ -39,11 +40,18 @@ class InboxOperations(MemoryOperations):
         record = self.agents.get(agent_id)
         return record is not None and record.is_active
 
-    def send_message(self, agent: Agent, to: str, body: str) -> dict[str, Any]:
+    def send_message(
+        self, agent: Agent, to: str, body: str, scope: str | None = None
+    ) -> dict[str, Any]:
         """Send a direct message to another agent.
 
         Any role may send. The recipient must be an agent that may use the base, and
         never the sender. The text is refused when it looks like it holds a credential.
+
+        ``scope`` is the project the message is about, which decides which of
+        the recipient's sessions sees it first when one token serves several.
+        It is always said on purpose and never taken from the sender: the
+        project the sender works in is not the project the reader works in.
         """
         text = body.strip()
         if not text:
@@ -76,16 +84,29 @@ class InboxOperations(MemoryOperations):
                     max_unread=MAX_UNREAD,
                     keep_read_days=KEEP_READ_DAYS,
                     now=self._now(),
+                    scope=self._check_scope(scope),
                 )
             except ValueError as exc:
                 raise BadRequestError(str(exc)) from exc
             return {"message": message.to_dict()}
 
-    def list_inbox(self, agent: Agent, status: str = "unread", limit: int = 50) -> dict[str, Any]:
+    def list_inbox(
+        self,
+        agent: Agent,
+        status: str = "unread",
+        limit: int = 50,
+        scope: str | None = None,
+    ) -> dict[str, Any]:
         """Return the messages sent to ``agent``, oldest first.
 
         ``status`` is ``unread`` (the default) or ``all``. Listing does not mark
         anything as read: call :meth:`mark_messages_read` for that.
+
+        ``scope`` is the project the caller is working on. With one,
+        ``messages`` holds what is about that project and what names none, and
+        ``other_scopes`` holds the rest, addressed to the same agent in
+        another project. The rest is set apart, never dropped: an inbox that
+        swallows a message is worse than one that shows too much.
         """
         if status not in ("unread", "all"):
             raise BadRequestError(f"invalid status {status!r}: use unread or all")
@@ -93,24 +114,50 @@ class InboxOperations(MemoryOperations):
             raise BadRequestError("the limit must be at least 1")
         with self._lock:
             messages = self.inbox.for_recipient(agent.id, unread_only=status == "unread")
+            session = normalize_scope(scope)
+            elsewhere = []
+            if session is not None:
+                here = [m for m in messages if not m.scope or matches_any(session, [m.scope])]
+                elsewhere = [m for m in messages if m not in here]
+                messages = here
             shown = messages[:limit]
-            return {
+            listed: dict[str, Any] = {
                 "messages": [message.to_dict() for message in shown],
                 "count": len(shown),
                 "unread": self.inbox.unread_count(agent.id),
                 "truncated": len(messages) > len(shown),
             }
+            if session is not None:
+                listed["scope"] = session
+                listed["other_scopes"] = [message.to_dict() for message in elsewhere[:limit]]
+                listed["unread_here"] = sum(1 for message in messages if not message.is_read)
+            return listed
 
-    def mark_messages_read(self, agent: Agent, ids: list[str] | None = None) -> dict[str, Any]:
+    def mark_messages_read(
+        self, agent: Agent, ids: list[str] | None = None, scope: str | None = None
+    ) -> dict[str, Any]:
         """Mark messages sent to ``agent`` as read.
 
         Without ``ids`` every unread message is marked. An id that is not in the
         agent's inbox is refused, so that a typo is reported.
+
+        With a ``scope`` and no ``ids``, only the messages that session was
+        shown are marked. Otherwise a session would mark as read, for every
+        other session of the same token, messages it was never shown — the
+        message would be lost, and that is the failure the scope exists to
+        prevent. Named ids are always marked: asking for one is seeing it.
         """
         with self._lock:
             for message_id in ids or []:
                 if not self.inbox.owns(agent.id, message_id):
                     raise NotFoundError(f"no message {message_id!r} in your inbox")
+            session = normalize_scope(scope)
+            if ids is None and session is not None:
+                ids = [
+                    message.id
+                    for message in self.inbox.for_recipient(agent.id, unread_only=True)
+                    if not message.scope or matches_any(session, [message.scope])
+                ]
             changed = self.inbox.mark_read(agent.id, ids, self._iso())
             return {
                 "marked": [message.id for message in changed],

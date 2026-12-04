@@ -199,6 +199,11 @@ class TaskSummary(BaseModel):
         " not checked: the token remains the identity.",
     )
     workstream: str | None = Field(default=None, description="Id of the workstream, if any.")
+    scope: str | None = Field(
+        default=None,
+        description="The project the task belongs to, if it names one of its own. Left out, it"
+        " takes the repos of its workstream.",
+    )
     due: str | None = Field(default=None, description="Due date, YYYY-MM-DD.")
     opened: str | None = Field(default=None, description="Creation date, YYYY-MM-DD.")
     closed: str | None = Field(default=None, description="When the task was finished, if it was.")
@@ -372,6 +377,12 @@ class TaskCreateRequest(_Model):
         " one line, declared by the agent and not checked.",
     )
     due: str | None = Field(default=None, description="Due date, YYYY-MM-DD.")
+    scope: str | None = Field(
+        default=None,
+        description="The project the task belongs to, as a path. Left out, the task takes the"
+        " scope of the connection, and failing that the repos of its workstream. It routes which"
+        " session is shown the task; it grants nothing.",
+    )
 
 
 class TaskUpdateRequest(_Model):
@@ -436,6 +447,14 @@ class TaskListResponse(_Model):
     workstreams: dict[str, TaskInList] = Field(
         description="The workstreams referred to by the returned tasks."
     )
+    scope: str | None = Field(
+        default=None, description="The project the caller declared, when it declared one."
+    )
+    other_scopes: list[TaskSummary] | None = Field(
+        default=None,
+        description="The work of the same agent in another project. It is set apart instead"
+        " of dropped: read it if you need to, but it is not yours to take.",
+    )
 
 
 # -- Inbox -------------------------------------------------------------------
@@ -449,6 +468,12 @@ class MessageSendRequest(_Model):
         min_length=1,
         max_length=4000,
         description="The message. Short and to the point: what lasts belongs in a note.",
+    )
+    scope: str | None = Field(
+        default=None,
+        description="The project the message is about, as a path, which decides which of the"
+        " recipient's sessions is shown it first. Always said on purpose: the project of the"
+        " sender is not the project of the reader.",
     )
 
 
@@ -470,6 +495,9 @@ class MessageRecord(BaseModel):
     created_at: str
     read: bool
     read_at: str | None = None
+    scope: str | None = Field(
+        default=None, description="The project the sender said the message is about, if any."
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -487,6 +515,17 @@ class InboxResponse(_Model):
     count: int
     unread: int = Field(description="How many messages are unread, whatever the filter.")
     truncated: bool = Field(description="True when more messages match than were returned.")
+    scope: str | None = Field(
+        default=None, description="The project the caller declared, when it declared one."
+    )
+    unread_here: int | None = Field(
+        default=None, description="How many of the unread messages are about that project."
+    )
+    other_scopes: list[MessageRecord] | None = Field(
+        default=None,
+        description="Messages to the same agent about another project. Set apart instead of"
+        " dropped: an inbox that swallows a message is worse than one that shows too much.",
+    )
 
 
 class MessagesReadResponse(_Model):
@@ -627,6 +666,14 @@ class ContextResponse(_Model):
     active_workstreams: list[WorkstreamSummary]
     open_tasks: list[TaskSummary] = Field(
         default_factory=list, description="Unfinished tasks assigned to the agent."
+    )
+    scope: str | None = Field(
+        default=None, description="The project the caller declared, when it declared one."
+    )
+    other_scopes: list[TaskSummary] | None = Field(
+        default=None,
+        description="The work of the same agent in another project. It is set apart instead"
+        " of dropped: read it if you need to, but it is not yours to take.",
     )
     inbox_unread: int = Field(
         default=0,

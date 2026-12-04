@@ -26,6 +26,7 @@ from ..domain.errors import BadRequestError, InvalidContentError, NotFoundError
 from ..domain.identity import Agent
 from ..domain.notes import Note, render_note, split_frontmatter
 from ..domain.timeutil import UTC, Clock, load_timezone, parse_date, timestamp
+from ..rules.scope import normalize_scope, scope_problem
 from ..rules.validation import Issue, persona_problem
 from ..storage.agents import AgentRegistry
 from ..storage.base import BrainBase
@@ -224,6 +225,24 @@ class ServiceCore:
             raise BadRequestError(
                 f"unknown type {note_type!r}. Known types: {', '.join(self.base.layout.types)}"
             )
+
+    @staticmethod
+    def _check_scope(value: object) -> str | None:
+        """Return the project named by ``value``, or ``None`` when there is none.
+
+        Like a persona, a scope is declared and never checked against the
+        world: the service only looks at its shape. It routes what a session
+        is shown; it grants nothing.
+        """
+        if value is None:
+            return None
+        declared = normalize_scope(value)
+        if declared is None:
+            return None
+        problem = scope_problem(declared)
+        if problem is not None:
+            raise BadRequestError(f"invalid scope {value!r}: {problem}")
+        return declared
 
     @staticmethod
     def _check_persona(value: object) -> str | None:
