@@ -45,6 +45,7 @@ def test_a_task_is_created_open_with_the_fields_a_board_reads(service: BrainServ
         "assignee": None,
         "persona": None,
         "workstream": "renewal",
+        "scope": None,
         "due": "2026-12-10",
         "opened": "2026-12-03",
         "closed": None,

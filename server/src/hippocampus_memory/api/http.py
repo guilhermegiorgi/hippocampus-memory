@@ -174,7 +174,9 @@ def register_routes(
         """Return the configuration, the short rules, the index, the handoff, the active
         workstreams and the open tasks of the caller. With ``task``, the task or the workstream
         it names comes in full."""
-        return service.get_context(task, include_guide, agent=identity.current())
+        return service.get_context(
+            task, include_guide, agent=identity.current(), scope=identity.scope()
+        )
 
     @router.get(
         "/notes/search",
@@ -369,7 +371,9 @@ def register_routes(
     ) -> dict[str, Any]:
         """Return the tasks with their status, assignee, workstream and dates, most recently
         changed first. This is what a task dashboard reads."""
-        return service.list_tasks(status, assignee, workstream, limit, persona=persona)
+        return service.list_tasks(
+            status, assignee, workstream, limit, persona=persona, scope=identity.scope()
+        )
 
     @tasks.post(
         "/tasks",
@@ -389,6 +393,8 @@ def register_routes(
             assignee=payload.assignee,
             due=payload.due,
             persona=identity.persona_for(payload.persona),
+            scope=payload.scope,
+            session_scope=identity.scope(),
         )
 
     @tasks.patch(
@@ -440,7 +446,7 @@ def register_routes(
         """Leave a message in another agent's inbox. For urgent, one-off coordination only:
         what should last goes in a note. The message is not a note: it stays out of the
         graph, the search, the lint and the backup, and creates no link. Any role may send."""
-        return service.send_message(identity.current(), payload.to, payload.body)
+        return service.send_message(identity.current(), payload.to, payload.body, payload.scope)
 
     @inbox.get(
         "/inbox",
@@ -453,7 +459,7 @@ def register_routes(
     ) -> dict[str, Any]:
         """Return the messages sent to the caller, oldest first. Each agent reads only its
         own inbox. Reading does not mark anything: use ``POST /v1/inbox/read``."""
-        return service.list_inbox(identity.current(), status, limit)
+        return service.list_inbox(identity.current(), status, limit, identity.scope())
 
     @inbox.post(
         "/inbox/read",
@@ -462,7 +468,7 @@ def register_routes(
     )
     def mark_messages_read(payload: MessagesReadRequest) -> dict[str, Any]:
         """Mark the given messages as read, or every unread message when no id is given."""
-        return service.mark_messages_read(identity.current(), payload.ids)
+        return service.mark_messages_read(identity.current(), payload.ids, identity.scope())
 
     documents = APIRouter(prefix=API_PREFIX, tags=["documents"])
 

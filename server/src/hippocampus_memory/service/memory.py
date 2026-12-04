@@ -13,11 +13,12 @@ from typing import Any
 from ..domain.entries import parse_daily_entries
 from ..domain.errors import BadRequestError, InvalidContentError, PermissionDeniedError
 from ..domain.identity import Agent
-from ..domain.notes import body_without_title, render_note
+from ..domain.notes import Note, body_without_title, render_note
 from ..domain.timeutil import clock_time, timestamp, weekday
 from ..rules.auth import CLOSING_STATUSES, Permissions
 from ..rules.digest import RULES_DIGEST
 from ..rules.lint import lint_base
+from ..rules.scope import normalize_scope
 from ..rules.tasks import assignee_of
 from ..rules.validation import validate_note, validate_text
 from .base import DAY_TARGETS, _parse_day
@@ -36,6 +37,7 @@ class MemoryOperations(TaskOperations):
         task: str | None = None,
         include_guide: bool = False,
         agent: Agent | None = None,
+        scope: str | None = None,
     ) -> dict[str, Any]:
         """Return what an agent should read before working on ``task``.
 
@@ -47,21 +49,28 @@ class MemoryOperations(TaskOperations):
         those are what it was working on. With ``task``, the task or the
         workstream it names comes in full, with the notes it links to and its
         unfinished tasks.
+
+        With ``scope``, ``open_tasks`` holds only the work of that project and
+        the work that names none, and ``other_scopes`` holds what is assigned
+        to the same agent in another project. One token often runs several
+        sessions at once, and ``open_tasks`` is where a session reads "mine"
+        and starts something another session is already doing.
         """
         with self._lock:
             self._sync()
             index_note = self.base.load("index.md") if self.base.index_file.is_file() else None
             frontmatter = index_note.frontmatter if index_note else {}
             tasks = self._tasks()
-            mine = (
-                [
-                    self._task_dict(item)
-                    for item in self._unfinished(tasks)
-                    if assignee_of(item) == agent.id
-                ]
+            assigned = (
+                [item for item in self._unfinished(tasks) if assignee_of(item) == agent.id]
                 if agent is not None
                 else []
             )
+            session = normalize_scope(scope)
+            elsewhere: list[Note] = []
+            if session is not None:
+                assigned, elsewhere = self._split_by_scope(assigned, session)
+            mine = [self._task_dict(item) for item in assigned]
             payload: dict[str, Any] = {
                 "base": {
                     "title": index_note.title if index_note else self.base.root.name,
@@ -84,6 +93,9 @@ class MemoryOperations(TaskOperations):
                 "stats": self.index.stats(),
                 "task": None,
             }
+            if session is not None:
+                payload["scope"] = session
+                payload["other_scopes"] = [self._task_dict(item) for item in elsewhere]
             if task and task.strip():
                 context = self.task_context(task.strip(), tasks)
                 # A task that names nothing known leaves the context as it is.

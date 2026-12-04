@@ -49,6 +49,9 @@ class Message:
     created_at: str
     #: When the recipient marked it as read, as an ISO timestamp, or ``None``.
     read_at: str | None = None
+    #: The project the message is about, when the sender named one. It decides
+    #: which of the recipient's sessions is shown it first, and nothing else.
+    scope: str | None = None
 
     @property
     def is_read(self) -> bool:
@@ -65,6 +68,7 @@ class Message:
             "created_at": self.created_at,
             "read": self.is_read,
             "read_at": self.read_at,
+            "scope": self.scope,
         }
 
 
@@ -95,6 +99,8 @@ class InboxStore:
                     body=item["body"],
                     created_at=item["created_at"],
                     read_at=item.get("read_at"),
+                    # Messages stored before scopes existed simply have none.
+                    scope=item.get("scope"),
                 )
                 for item in data["messages"]
             ]
@@ -128,6 +134,7 @@ class InboxStore:
         max_unread: int,
         keep_read_days: int,
         now: dt.datetime,
+        scope: str | None = None,
     ) -> Message:
         """Store a new message and return it.
 
@@ -148,6 +155,7 @@ class InboxStore:
                 recipient=recipient,
                 body=body,
                 created_at=created_at,
+                scope=scope,
             )
             self._messages.append(message)
             self._save()

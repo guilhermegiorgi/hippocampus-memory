@@ -24,6 +24,7 @@ THE RULES OF THE BASE
 - To add to a note another agent wrote, append a dated entry. Replace a note only if you created it or you are the curator.
 - Only the agent holding a task changes it. A task is blocked, finished or dropped only with a dated note saying why.
 - A direct message (`send_message`) is for urgent, one-off coordination between agents. It is not a note and is not part of the base; anything that should last goes in a note, an entry or a task. When `inbox_unread` is above zero, read `list_inbox`.
+- One token may run several sessions at once, one per project. When a listing shows `other_scopes`, that work belongs to the same agent in another project: read it if you need to, but do not take it as yours. What has no scope is open to whoever picks it up.
 - Never write a password, token or key: say where it is kept. Content that looks like a credential is rejected.
 A write that breaks a rule is rejected with every problem listed. Fix them all, then send the write again.
 """

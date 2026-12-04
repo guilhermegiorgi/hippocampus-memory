@@ -33,6 +33,7 @@ from ..domain.layout import (
 from ..domain.notes import Note
 from ..domain.timeutil import is_date, timestamp
 from ..rules import tasks as task_rules
+from ..rules.scope import matches_any, normalize_scope, read_scopes
 from ..rules.validation import validate_note, validate_text
 from ..storage.search import NoteMeta
 from .base import ServiceCore
@@ -67,6 +68,7 @@ class TaskOperations(ServiceCore):
         workstream: str | None = None,
         limit: int | None = None,
         persona: str | None = None,
+        scope: str | None = None,
     ) -> dict[str, Any]:
         """Return the tasks that match the given filters.
 
@@ -75,6 +77,11 @@ class TaskOperations(ServiceCore):
         ``workstream`` and ``persona`` are exact matches, on an agent id, on a
         workstream id and on the persona a task declares. The tasks come with
         the field values a dashboard shows, most recently changed first.
+
+        ``scope`` is the project the caller is working on. With one, ``tasks``
+        holds the tasks of that project and those that name no project, and
+        ``other_scopes`` holds the rest, which belong to the same agents in
+        another project. They are set apart, never dropped.
         """
         statuses = self._statuses(status)
         cap = max(1, min(int(limit or self.limits.max_tasks), self.limits.max_tasks))
@@ -91,6 +98,11 @@ class TaskOperations(ServiceCore):
                 tasks = [task for task in tasks if task.persona == wanted_persona]
             tasks.sort(key=lambda task: task.id)
             tasks.sort(key=lambda task: _field(task, "updated") or "", reverse=True)
+            elsewhere: list[Note] = []
+            session = normalize_scope(scope)
+            if session is not None:
+                here, elsewhere = self._split_by_scope(tasks, session)
+                tasks = here
             truncated = len(tasks) > cap
             tasks = tasks[:cap]
             workstreams: dict[str, Any] = {}
@@ -102,12 +114,18 @@ class TaskOperations(ServiceCore):
                         workstreams[owner] = dict(
                             self._summary(meta), status=self.base.load(meta.relative_path).status
                         )
-            return {
+            listed = {
                 "tasks": [self._task_dict(task) for task in tasks],
                 "count": len(tasks),
                 "truncated": truncated,
                 "workstreams": workstreams,
             }
+            if session is not None:
+                listed["scope"] = session
+                listed["other_scopes"] = [
+                    self._task_dict(task) for task in elsewhere[: self.limits.max_tasks]
+                ]
+            return listed
 
     # -- Writing ----------------------------------------------------------------
 
@@ -122,6 +140,8 @@ class TaskOperations(ServiceCore):
         assignee: str | None = None,
         due: str | None = None,
         persona: str | None = None,
+        scope: str | None = None,
+        session_scope: str | None = None,
     ) -> dict[str, Any]:
         """Create a task and return it. Every role may create a task.
 
@@ -129,7 +149,17 @@ class TaskOperations(ServiceCore):
         for whom and why; ``done_when`` says how one tells it is finished.
         ``workstream`` is the id of the workstream the task belongs to, when
         there is one. ``persona`` is the function the task is declared under,
-        which the agent gives and the service does not check. A new task is
+        which the agent gives and the service does not check.
+
+        Three things can say which project a task belongs to, and they are
+        read in this order. ``scope`` is what the caller stated, and it always
+        wins. Failing that, the task takes the ``repos`` of its workstream, so
+        that work assigned by an agent that knows no paths still reaches the
+        right session. ``session_scope``, the project the caller happens to be
+        working in, is only the last resort: where an agent is sitting is weak
+        evidence next to what a workstream declares about itself, and letting
+        it win would address a task to whoever typed it rather than to whoever
+        the work belongs to. A new task is
         ``open``.
         """
         title = " ".join((title or "").split())
@@ -163,6 +193,9 @@ class TaskOperations(ServiceCore):
                 fields["due"] = due_date
             if persona_name:
                 fields["persona"] = persona_name
+            declared = self._check_scope(scope) or self._inherited_scope(session_scope, workstream)
+            if declared:
+                fields["scope"] = declared
             self._reject(
                 validate_note(
                     note_id=task_id,
@@ -427,6 +460,80 @@ class TaskOperations(ServiceCore):
         """Read every task of the base. Call inside the lock."""
         return [self.base.load(meta.relative_path) for meta in self.index.all("task")]
 
+    def _inherited_scope(self, session_scope: str | None, workstream: str | None) -> str | None:
+        """Return the caller's own project, but only when nothing better says otherwise.
+
+        A workstream that declares ``repos`` has already said where its work
+        belongs, and it knows better than the window the task was typed in.
+        Taking the caller's project here would stamp the task with the wrong
+        one and send it to the wrong session — the very failure the scope was
+        added to prevent, arriving by another road.
+        """
+        declared = self._check_scope(session_scope)
+        if declared is None:
+            return None
+        if workstream:
+            meta = self.index.resolve(workstream)
+            if meta is not None and read_scopes(
+                self.base.load(meta.relative_path).frontmatter.get("repos")
+            ):
+                return None
+        return declared
+
+    def scopes_of_task(self, task: Note, repos: Mapping[str, list[str]] | None = None) -> list[str]:
+        """Return the projects a task belongs to.
+
+        Its own ``scope`` when it declares one, and otherwise the ``repos`` of
+        the workstream it belongs to. The inheritance is what makes routing
+        work at all: the agent that creates a task is often not the one that
+        will do it, and may know no paths — a curator assigning work sends no
+        scope and would otherwise leave every task unaddressed.
+        """
+        own = read_scopes(_field(task, "scope"))
+        if own:
+            return own
+        owner = _field(task, "workstream")
+        if not owner:
+            return []
+        if repos is not None:
+            return repos.get(owner, [])
+        meta = self.index.resolve(owner)
+        if meta is None:
+            return []
+        return read_scopes(self.base.load(meta.relative_path).frontmatter.get("repos"))
+
+    def _repos_by_workstream(self, tasks: list[Note]) -> dict[str, list[str]]:
+        """Read the ``repos`` of every workstream the tasks name, once each."""
+        repos: dict[str, list[str]] = {}
+        for task in tasks:
+            owner = _field(task, "workstream")
+            if not owner or owner in repos:
+                continue
+            meta = self.index.resolve(owner)
+            repos[owner] = (
+                read_scopes(self.base.load(meta.relative_path).frontmatter.get("repos"))
+                if meta is not None
+                else []
+            )
+        return repos
+
+    def _split_by_scope(self, tasks: list[Note], session: str) -> tuple[list[Note], list[Note]]:
+        """Split tasks into those of ``session`` and those of another project.
+
+        A task with no project of its own stays in the first group: it was
+        never addressed, so it is for whoever picks it up.
+        """
+        repos = self._repos_by_workstream(tasks)
+        here: list[Note] = []
+        elsewhere: list[Note] = []
+        for task in tasks:
+            declared = self.scopes_of_task(task, repos)
+            if not declared or matches_any(session, declared):
+                here.append(task)
+            else:
+                elsewhere.append(task)
+        return here, elsewhere
+
     def _task_dict(self, note: Note) -> dict[str, Any]:
         """Return a task with the fields a dashboard reads."""
         return {
@@ -439,6 +546,7 @@ class TaskOperations(ServiceCore):
             "assignee": _field(note, "assignee"),
             "persona": _field(note, "persona"),
             "workstream": _field(note, "workstream"),
+            "scope": _field(note, "scope"),
             "due": _field(note, "due"),
             "opened": _field(note, "opened"),
             "closed": _field(note, "closed"),
