@@ -117,18 +117,24 @@ def build_mcp(
         return perform(lambda: service.get_context(task, include_guide, identity.current()))
 
     @mcp.tool(annotations=_READ_ONLY)
-    def find_notes(query: str, note_type: str | None = None, limit: int = 20) -> dict[str, Any]:
+    def find_notes(
+        query: str,
+        note_type: str | None = None,
+        limit: int = 20,
+        persona: str | None = None,
+    ) -> dict[str, Any]:
         """Search the base for words, in ids, titles, aliases and bodies.
 
         Args:
             query: The words to search for. Accent differences are ignored.
             note_type: Restrict the search to one type, such as "decision" or "workstream".
             limit: The most hits to return.
+            persona: Keep only the notes that declare this persona, as an exact match.
 
         Returns:
             The hits, most relevant first, each with its id, type, title, path and a snippet.
         """
-        return perform(lambda: service.find_notes(query, note_type, limit))
+        return perform(lambda: service.find_notes(query, note_type, limit, persona))
 
     @mcp.tool(annotations=_READ_ONLY)
     def read_note(note_id: str) -> dict[str, Any]:
@@ -263,7 +269,10 @@ def build_mcp(
                 level-one heading that is followed by a definition.
             aliases: Other names by which the note is known.
             fields: Extra frontmatter, such as {"status": "active"} for a workstream or
-                {"verified": "2026-01-31"} for a fact.
+                {"verified": "2026-01-31"} for a fact. A note may declare {"persona": "marketing"},
+                the function you are acting under: a short text on one line, which you declare and
+                the service does not check. Notes are then found with the `persona` of
+                `find_notes`.
 
         Returns:
             The note as written and the git commit, if any.
@@ -427,7 +436,10 @@ def build_mcp(
 
     @mcp.tool(annotations=_READ_ONLY)
     def list_tasks(
-        status: str | None = None, assignee: str | None = None, workstream: str | None = None
+        status: str | None = None,
+        assignee: str | None = None,
+        workstream: str | None = None,
+        persona: str | None = None,
     ) -> dict[str, Any]:
         """List the tasks of the base with their status and who holds them.
 
@@ -439,13 +451,14 @@ def build_mcp(
                 "done", "dropped". "all" returns every task.
             assignee: Keep only the tasks assigned to this agent id.
             workstream: Keep only the tasks of this workstream id.
+            persona: Keep only the tasks that declare this persona, as an exact match.
 
         Returns:
-            The tasks, most recently changed first, each with its status, assignee, workstream
-            and dates, and the workstreams they refer to. Read the text of a task with
+            The tasks, most recently changed first, each with its status, assignee, persona,
+            workstream and dates, and the workstreams they refer to. Read the text of a task with
             `read_note`.
         """
-        return perform(lambda: service.list_tasks(status, assignee, workstream))
+        return perform(lambda: service.list_tasks(status, assignee, workstream, persona=persona))
 
     @mcp.tool(annotations=_APPEND_ONLY)
     def create_task(
@@ -456,6 +469,7 @@ def build_mcp(
         workstream: str | None = None,
         assignee: str | None = None,
         due: str | None = None,
+        persona: str | None = None,
     ) -> dict[str, Any]:
         """Create a task. Every role may create one. The task starts as "open".
 
@@ -472,6 +486,9 @@ def build_mcp(
             assignee: The id of the agent that is to act on the task. Default: nobody, and
                 the first agent to take it claims it.
             due: The due date, as YYYY-MM-DD.
+            persona: The function the task is declared under, such as "marketing": a short
+                text on one line, which you declare and the service does not check. Tasks
+                are then listed with the `persona` of `list_tasks`.
 
         Returns:
             The task as written and the git commit, if any.
@@ -486,6 +503,7 @@ def build_mcp(
                 workstream=workstream,
                 assignee=assignee,
                 due=due,
+                persona=persona,
             )
         )
 
@@ -496,8 +514,10 @@ def build_mcp(
         assignee: str | None = None,
         due: str | None = None,
         note: str | None = None,
+        persona: str | None = None,
     ) -> dict[str, Any]:
-        """Change the status, the assignee or the due date of a task, or add a note to it.
+        """Change the status, the assignee, the due date or the persona of a task, or add a
+        note to it.
 
         Only the agent holding the task, the owner and the curator may change it. Taking a
         task that nobody holds only needs status "doing". Mark a task "blocked", "done" or
@@ -512,12 +532,16 @@ def build_mcp(
                 `handoff_task`.
             due: The due date, as YYYY-MM-DD. An empty text removes it.
             note: Why the task changed. Required to mark a task blocked, done or dropped.
+            persona: The function the task is declared under, as a short text on one line.
+                An empty text removes it.
 
         Returns:
             The task as written, the dated entry added to it and the git commit, if any.
         """
         return perform(
-            lambda: service.update_task(identity.current(), task_id, status, assignee, due, note)
+            lambda: service.update_task(
+                identity.current(), task_id, status, assignee, due, note, persona=persona
+            )
         )
 
     @mcp.tool(annotations=_APPEND_ONLY)

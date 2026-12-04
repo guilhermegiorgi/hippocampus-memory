@@ -133,3 +133,13 @@ def test_helpers_locate_an_issue_in_a_text():
             "the link [[nowhere]] points to no note. Create that note first, or remove the link.",
         )
     ]
+
+
+@pytest.mark.parametrize("persona", ["marketing", "Agente Comercial", "a" * 120])
+def test_a_persona_is_free_text_on_one_line(persona: str):
+    assert codes(fields={"persona": persona}) == []
+
+
+@pytest.mark.parametrize("persona", ["", "   ", "two\nlines", "a" * 121, 42, ["marketing"], True])
+def test_a_persona_that_is_not_a_short_single_line_text_is_refused(persona: Any):
+    assert codes(fields={"persona": persona}) == ["invalid-field-value"]

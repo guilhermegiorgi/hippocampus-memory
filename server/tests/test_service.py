@@ -500,3 +500,29 @@ def test_times_follow_the_timezone_declared_in_the_index(
         )
     finally:
         index.close()
+
+
+def test_a_note_can_declare_a_persona_and_be_found_by_it(service: BrainService, owner: Agent):
+    service.write_note(
+        owner, "pricing", "decision", "# Pricing\n\nFixed.", fields={"persona": "  marketing  "}
+    )
+    service.write_note(owner, "budget", "decision", "# Pricing of the budget\n\nYearly.")
+
+    assert service.read_note("pricing")["frontmatter"]["persona"] == "marketing"
+    assert [hit["id"] for hit in service.find_notes("pricing")["hits"]] == ["pricing", "budget"]
+    found = service.find_notes("pricing", persona="marketing")
+    assert ([hit["id"] for hit in found["hits"]], found["persona"]) == (["pricing"], "marketing")
+    assert service.find_notes("pricing", persona="nobody")["hits"] == []
+
+    # An empty persona means none: the field is left out, as in a note written before personas.
+    service.write_note(owner, "pricing", "decision", "# Pricing\n\nFixed.", fields={"persona": " "})
+    assert "persona" not in service.read_note("pricing")["frontmatter"]
+    assert [hit["id"] for hit in service.find_notes("pricing")["hits"]] == ["pricing", "budget"]
+
+    with pytest.raises(InvalidContentError) as exc:
+        service.write_note(
+            owner, "pricing", "decision", "# Pricing\n\nFixed.", fields={"persona": 42}
+        )
+    assert codes(exc) == ["invalid-field-value"]
+    with pytest.raises(BadRequestError, match="invalid persona"):
+        service.find_notes("pricing", persona="two\nlines")

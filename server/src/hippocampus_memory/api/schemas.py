@@ -143,6 +143,9 @@ class SearchResponse(BaseModel):
 
     query: str
     type: str | None
+    persona: str | None = Field(
+        default=None, description="The persona the hits were restricted to, if any."
+    )
     hits: list[SearchHit]
 
 
@@ -189,6 +192,11 @@ class TaskSummary(BaseModel):
     status: str = Field(description="open, doing, blocked, done or dropped.")
     assignee: str | None = Field(
         default=None, description="The agent that is to act on the task next."
+    )
+    persona: str | None = Field(
+        default=None,
+        description="The function the task was declared under, if any. Declared by the agent,"
+        " not checked: the token remains the identity.",
     )
     workstream: str | None = Field(default=None, description="Id of the workstream, if any.")
     due: str | None = Field(default=None, description="Due date, YYYY-MM-DD.")
@@ -358,6 +366,11 @@ class TaskCreateRequest(_Model):
     assignee: str | None = Field(
         default=None, description="Id of the agent that is to act on it. Default: nobody."
     )
+    persona: str | None = Field(
+        default=None,
+        description="The function the task is declared under, such as 'marketing'. A short text on"
+        " one line, declared by the agent and not checked.",
+    )
     due: str | None = Field(default=None, description="Due date, YYYY-MM-DD.")
 
 
@@ -369,6 +382,10 @@ class TaskUpdateRequest(_Model):
         default=None,
         description="Id of the agent that is to act on the task next. An empty text assigns it to"
         " nobody.",
+    )
+    persona: str | None = Field(
+        default=None,
+        description="The function the task is declared under. An empty text removes it.",
     )
     due: str | None = Field(
         default=None, description="Due date, YYYY-MM-DD. An empty text removes it."

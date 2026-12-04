@@ -181,3 +181,30 @@ def test_search_still_works_without_full_text_support(base: BrainBase, tmp_path:
     assert [hit["id"] for hit in hits] == ["acme"]
     assert "renewal" in hits[0]["snippet"]
     assert "other" not in [meta.id for meta in index.with_text("acme")]
+
+
+def test_search_can_be_restricted_to_a_frontmatter_field(base: BrainBase, tmp_path: Path):
+    index = SearchIndex(tmp_path / "index.sqlite3")
+    write(
+        base,
+        "entities/orgs/pricing.md",
+        "---\ntype: org\nauthor: atlas\npersona: marketing\n---\n# Pricing\n\nA client.\n",
+    )
+    write(
+        base,
+        "knowledge/decisions/fixed-price.md",
+        "---\ntype: decision\nauthor: atlas\npersona: finance\n---\n# Pricing\n\nFixed.\n",
+    )
+    write(base, "knowledge/decisions/other.md", note("decision", "# Pricing\n\nOther."))
+    index.refresh(base)
+
+    assert {hit["id"] for hit in index.search("pricing")} == {"fixed-price", "other", "pricing"}
+    marketing = ("persona", "marketing")
+    assert [hit["id"] for hit in index.search("pricing", field=marketing)] == ["pricing"]
+    assert [hit["id"] for hit in index.search("pricing", "decision", field=marketing)] == []
+    assert [hit["id"] for hit in index.search("", field=marketing)] == ["pricing"]
+    assert index.search("pricing", field=("persona", "nobody")) == []
+
+    index.fts_enabled = False
+
+    assert [hit["id"] for hit in index.search("pricing", field=marketing)] == ["pricing"]

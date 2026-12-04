@@ -130,6 +130,16 @@ class Note:
         return str(self.frontmatter.get("status") or "")
 
     @property
+    def persona(self) -> str:
+        """The persona the agent declared it was acting under, or ``""``.
+
+        The persona is declared by the agent itself and is not checked: the
+        token remains the identity. It says under which function the agent
+        acted, so that one token may serve several personas.
+        """
+        return str(self.frontmatter.get("persona") or "").strip()
+
+    @property
     def size_bytes(self) -> int:
         """Size of the file on disk, in bytes."""
         return len(self.raw.encode("utf-8"))

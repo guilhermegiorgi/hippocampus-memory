@@ -152,3 +152,14 @@ def test_a_single_alias_is_read_as_a_list(tmp_path: Path):
 def test_title_is_the_first_level_one_heading():
     assert title_of("Intro\n\n## Not this one\n\n# Real title ##\n") == "Real title"
     assert title_of("No heading here") is None
+
+
+def test_the_persona_is_read_from_the_frontmatter(tmp_path: Path):
+    path = tmp_path / "acme.md"
+    path.write_text("---\npersona: marketing\n---\n# Acme\n", encoding="utf-8")
+
+    assert load_note(path, "acme.md").persona == "marketing"
+
+    # A note written before personas existed has none.
+    path.write_text("---\nauthor: atlas\n---\n# Acme\n", encoding="utf-8")
+    assert load_note(path, "acme.md").persona == ""

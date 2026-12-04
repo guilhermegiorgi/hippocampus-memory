@@ -43,6 +43,7 @@ def test_a_task_is_created_open_with_the_fields_a_board_reads(service: BrainServ
         "author": "guilherme",
         "status": "open",
         "assignee": None,
+        "persona": None,
         "workstream": "renewal",
         "due": "2026-12-10",
         "opened": "2026-12-03",
@@ -350,3 +351,61 @@ async def test_tasks_feed_a_board_over_rest(client: httpx.AsyncClient):
     context = await client.get("/v1/context", params={"task": "sign"})
     assert context.json()["open_tasks"][0]["id"] == "sign"
     assert context.json()["task"]["task"]["id"] == "sign"
+
+
+def test_a_task_can_be_declared_under_a_persona_and_listed_by_it(
+    service: BrainService, owner: Agent
+):
+    service.create_task(owner, "ads", "Post the ads", persona="marketing")
+    service.create_task(owner, "books", "Close the books", persona="finance")
+    service.create_task(owner, "tidy", "Tidy up")
+
+    assert service.read_note("ads")["frontmatter"]["persona"] == "marketing"
+    assert [task["id"] for task in service.list_tasks(persona="marketing")["tasks"]] == ["ads"]
+    # A task without a persona is listed as having none.
+    tidy = service.list_tasks()["tasks"][2]
+    assert (tidy["id"], tidy["persona"]) == ("tidy", None)
+    # An empty persona is no filter, as an empty assignee is.
+    assert len(service.list_tasks(persona="")["tasks"]) == 3
+
+
+def test_the_persona_of_a_task_changes_through_the_task_operations(
+    service: BrainService, owner: Agent
+):
+    service.create_task(owner, "ads", "Post the ads")
+
+    changed = service.update_task(owner, "ads", persona=" marketing ")
+
+    assert changed["task"]["persona"] == "marketing"
+    assert changed["entry"] == f"- {STAMP} persona: none → marketing (guilherme)"
+    with pytest.raises(BadRequestError, match="nothing to change"):
+        service.update_task(owner, "ads", persona="marketing")
+
+    removed = service.update_task(owner, "ads", persona="", note="Finance took it.")
+
+    assert removed["task"]["persona"] is None
+    assert removed["entry"] == (
+        f"- {STAMP} persona: marketing → none — Finance took it. (guilherme)"
+    )
+    assert "persona" not in service.read_note("ads")["frontmatter"]
+
+    with pytest.raises(BadRequestError, match="invalid persona"):
+        service.create_task(owner, "books", "Close the books", persona="two\nlines")
+    with pytest.raises(BadRequestError, match="invalid persona"):
+        service.update_task(owner, "ads", persona="a" * 121)
+
+
+def test_the_persona_of_a_task_changes_only_through_the_task_operations(
+    service: BrainService, owner: Agent
+):
+    service.create_task(owner, "ads", "Post the ads", persona="marketing")
+
+    with pytest.raises(InvalidContentError) as exc:
+        service.write_note(
+            owner, "ads", "task", "# Post the ads\n\nLater.", fields={"persona": "finance"}
+        )
+    assert exc.value.details[0]["code"] == "task-operation"
+
+    # Replacing the text of a task keeps its persona, as it keeps its state.
+    service.write_note(owner, "ads", "task", "# Post the ads\n\nLater.")
+    assert service.read_note("ads")["frontmatter"]["persona"] == "marketing"

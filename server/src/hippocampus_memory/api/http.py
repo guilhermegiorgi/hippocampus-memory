@@ -176,10 +176,14 @@ def register_routes(
         note_type: str | None = Query(
             default=None, alias="type", description="Restrict to a type."
         ),
+        persona: str | None = Query(
+            default=None,
+            description="Keep only the notes that declare this persona, as an exact match.",
+        ),
         limit: int = Query(default=20, ge=1, description="Most hits to return."),
     ) -> dict[str, Any]:
         """Search ids, titles, aliases and bodies. Hits are ranked by relevance."""
-        return service.find_notes(q, note_type, limit)
+        return service.find_notes(q, note_type, limit, persona)
 
     @router.get(
         "/notes/{note_id}",
@@ -347,11 +351,15 @@ def register_routes(
         ),
         assignee: str | None = Query(default=None, description="Id of an agent."),
         workstream: str | None = Query(default=None, description="Id of a workstream."),
+        persona: str | None = Query(
+            default=None,
+            description="Keep only the tasks that declare this persona, as an exact match.",
+        ),
         limit: int = Query(default=500, ge=1, description="The most tasks to return."),
     ) -> dict[str, Any]:
         """Return the tasks with their status, assignee, workstream and dates, most recently
         changed first. This is what a task dashboard reads."""
-        return service.list_tasks(status, assignee, workstream, limit)
+        return service.list_tasks(status, assignee, workstream, limit, persona=persona)
 
     @tasks.post(
         "/tasks",
@@ -370,12 +378,14 @@ def register_routes(
             workstream=payload.workstream,
             assignee=payload.assignee,
             due=payload.due,
+            persona=payload.persona,
         )
 
     @tasks.patch(
         "/tasks/{task_id}",
         response_model=TaskUpdateResponse,
-        summary="Change the status, the assignee or the due date of a task, or add a note.",
+        summary="Change the status, the assignee, the due date or the persona of a task, or add a"
+        " note.",
     )
     def update_task(task_id: str, payload: TaskUpdateRequest) -> dict[str, Any]:
         """Change a task. The agent a task is assigned to may change it, and so may the owner
@@ -387,6 +397,7 @@ def register_routes(
             assignee=payload.assignee,
             due=payload.due,
             note=payload.note,
+            persona=payload.persona,
         )
 
     @tasks.post(
