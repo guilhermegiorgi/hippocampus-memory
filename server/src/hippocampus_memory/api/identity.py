@@ -14,7 +14,7 @@ thread in which a synchronous handler runs.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextvars import ContextVar
 from typing import Any
 
@@ -28,6 +28,15 @@ from ..rules.auth import Agent, TokenStore
 _Authorizes = Callable[[dict[str, Any], Any, Any], Awaitable[None]]
 
 _current_agent: ContextVar[Agent | None] = ContextVar("hippocampus_current_agent", default=None)
+
+#: Header through which a connection declares the function its writes are made
+#: under. One token often serves several sessions at once — one per pane, per
+#: project or per role — and each can say which persona it is acting as without
+#: repeating it in every call. Like the ``persona`` field itself, it is declared
+#: by the caller and never checked: the token remains the identity.
+PERSONA_HEADER = "X-Hippocampus-Persona"
+
+_current_persona: ContextVar[str | None] = ContextVar("hippocampus_current_persona", default=None)
 
 _WWW_AUTHENTICATE = 'Bearer realm="hippocampus"'
 
@@ -51,7 +60,30 @@ def acting_as(agent: Agent) -> Iterator[None]:
         _current_agent.reset(token)
 
 
-__all__ = ["BearerTokenMiddleware", "RequestIdentity", "acting_as", "current_agent", "new_token"]
+@contextlib.contextmanager
+def declaring_persona(persona: str | None) -> Iterator[None]:
+    """Run the code inside the block with ``persona`` declared for the connection.
+
+    The counterpart of :func:`acting_as` for the persona: used when the service
+    is embedded in a program that knows which function the caller is acting
+    under, and in tests.
+    """
+    token = _current_persona.set(persona)
+    try:
+        yield
+    finally:
+        _current_persona.reset(token)
+
+
+__all__ = [
+    "PERSONA_HEADER",
+    "BearerTokenMiddleware",
+    "RequestIdentity",
+    "acting_as",
+    "declaring_persona",
+    "current_agent",
+    "new_token",
+]
 
 
 class BearerTokenMiddleware:
@@ -100,9 +132,11 @@ class BearerTokenMiddleware:
         state = scope.setdefault("state", {})
         state["agent"] = agent
         token = _current_agent.set(agent)
+        persona = _current_persona.set(_persona_header(scope.get("headers", ())))
         try:
             await self.app(scope, receive, send)
         finally:
+            _current_persona.reset(persona)
             _current_agent.reset(token)
 
     def _authenticate(self, scope: dict[str, Any]) -> Agent | None:
@@ -111,6 +145,16 @@ class BearerTokenMiddleware:
         if scheme.lower() != "bearer" or not credential.strip():
             return None
         return self._store.authenticate(credential.strip())
+
+
+def _persona_header(raw: Any) -> str | None:
+    """Return the persona declared in raw ASGI ``headers``, or ``None``."""
+    wanted = PERSONA_HEADER.lower().encode()
+    for name, value in raw:
+        if name.lower() == wanted:
+            declared = value.decode(errors="replace").strip()
+            return declared or None
+    return None
 
 
 async def _reject(send: Any, message: str, challenge: bytes) -> None:
@@ -158,6 +202,37 @@ class RequestIdentity:
                 " send the request with a valid bearer token"
             )
         return agent
+
+    def persona(self) -> str | None:
+        """Return the persona the connection declared, or ``None``.
+
+        It is a default for what the caller did not say, never a check: the
+        agent declares it, and the token stays the identity.
+        """
+        declared = _current_persona.get()
+        if declared is not None:
+            return declared
+        try:
+            headers = get_http_headers(include_all=True)
+        except Exception:
+            # Outside an MCP request there are no headers to read.
+            return None
+        return (headers.get(PERSONA_HEADER.lower()) or "").strip() or None
+
+    def persona_for(self, given: str | None) -> str | None:
+        """Return the persona of a call: what it asked for, or the connection's.
+
+        An explicit value always wins, including an empty one, which says
+        "no persona" where the header would otherwise supply one.
+        """
+        return self.persona() if given is None else given
+
+    def fields_with_persona(self, fields: Mapping[str, Any] | None) -> dict[str, Any] | None:
+        """Return ``fields`` with the connection's persona, when it names none."""
+        declared = self.persona()
+        if declared is None or (fields is not None and "persona" in fields):
+            return dict(fields) if fields is not None else None
+        return {**(fields or {}), "persona": declared}
 
     def _from_headers(self) -> Agent | None:
         """Authenticate the agent from the headers of the current MCP request."""
