@@ -33,6 +33,7 @@ TOOLS = [
     "ingest_document",
     "lint",
     "list_agents",
+    "list_changes",
     "list_documents",
     "list_inbox",
     "list_tasks",

@@ -95,6 +95,11 @@ class RecorderOperations(ServiceCore):
                 agent=agent,
                 existing=existing,
                 message=f"record_procedure: {procedure_id}",
+                change={
+                    "kind": "note",
+                    "changed_id": procedure_id,
+                    "title": f"recorded the procedure {title}",
+                },
             )
             return {
                 "note": result["note"].to_dict(),

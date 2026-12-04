@@ -51,6 +51,10 @@ Recorded procedures (:mod:`~hippocampus_memory.service.recorder`)
 - :meth:`BrainService.record_procedure` — turn a flow done through a screen into a procedure.
 - :meth:`BrainService.get_replay` — read the replay script of a stable procedure.
 
+What changed since the last look (:mod:`~hippocampus_memory.service.changes`)
+
+- :meth:`BrainService.list_changes` — the accepted writes after a cursor, in order.
+
 Which sessions are running (:mod:`~hippocampus_memory.service.presence`)
 
 - :meth:`BrainService.publish_presence` — say which sessions of the caller are alive.
@@ -66,6 +70,7 @@ Agents (:mod:`~hippocampus_memory.service.agents`)
 from __future__ import annotations
 
 from .agents import AgentOperations
+from .changes import ChangesOperations
 from .documents import DocumentOperations
 from .graph import GraphOperations
 from .presence import PresenceOperations
@@ -80,5 +85,6 @@ class BrainService(
     DocumentOperations,
     RecorderOperations,
     PresenceOperations,
+    ChangesOperations,
 ):
     """Every operation of a base, independent of transport."""

@@ -26,6 +26,12 @@ Every setting is an environment variable whose name starts with
     the data folder. The messages are not notes: they stay out of the base, of
     the graph and of the git backup, so keep the folder on a volume if they must
     survive a new container.
+``HIPPOCAMPUS_CHANGES_STORE``
+    File holding the ordered log of accepted writes, which agents poll with
+    ``GET /v1/changes``. Default: ``changes.json`` in the data folder. Like the
+    inbox it is state of the service and is not rebuilt: keep the folder on a
+    volume, or every restart starts a new feed and every cursor comes back as a
+    gap.
 ``HIPPOCAMPUS_EMBEDDING_PROVIDER``
     Which service turns the chunks of a document into vectors: ``voyage`` (the
     default) or ``openai``, which is the request shape used by OpenAI and by
@@ -172,6 +178,9 @@ class Settings:
     #: File holding the direct messages between agents. ``None`` means
     #: ``inbox.json`` in the data folder.
     inbox_store: Path | None = None
+    #: File holding the ordered log of accepted writes. ``None`` means
+    #: ``changes.json`` in the data folder.
+    changes_store: Path | None = None
     #: Which service turns text into vectors: ``voyage`` or ``openai``.
     embedding_provider: str = DEFAULT_PROVIDER
     #: Key of that service, read from the environment and never written
@@ -266,6 +275,7 @@ class Settings:
         agents_store = read("AGENTS_STORE")
         oauth_store = read("OAUTH_STORE")
         inbox_store = read("INBOX_STORE")
+        changes_store = read("CHANGES_STORE")
         vectors_store = read("VECTORS_STORE")
         return cls(
             base_path=_absolute(read("BASE") or "."),
@@ -276,6 +286,7 @@ class Settings:
             public_url=(read("PUBLIC_URL") or "").rstrip("/") or None,
             oauth_store=_absolute(oauth_store) if oauth_store else None,
             inbox_store=_absolute(inbox_store) if inbox_store else None,
+            changes_store=_absolute(changes_store) if changes_store else None,
             embedding_provider=read("EMBEDDING_PROVIDER") or DEFAULT_PROVIDER,
             embedding_api_key=read("EMBEDDING_API_KEY"),
             embedding_model=read("EMBEDDING_MODEL"),
@@ -321,6 +332,12 @@ class Settings:
         """Path of the file holding the direct messages between agents."""
         folder = self.data_dir or (self.base_path / DEFAULT_DATA_DIR_NAME)
         return self.inbox_store if self.inbox_store is not None else folder / "inbox.json"
+
+    @property
+    def changes_store_path(self) -> Path:
+        """Path of the file holding the ordered log of accepted writes."""
+        folder = self.data_dir or (self.base_path / DEFAULT_DATA_DIR_NAME)
+        return self.changes_store if self.changes_store is not None else folder / "changes.json"
 
     @property
     def vectors_store_path(self) -> Path:

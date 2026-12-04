@@ -52,6 +52,7 @@ from .schemas import (
     AgentListResponse,
     AgentRevokedResponse,
     BackupStatus,
+    ChangesResponse,
     ContextResponse,
     DocumentForgottenResponse,
     DocumentIngestedResponse,
@@ -473,6 +474,38 @@ def register_routes(
         """Mark the given messages as read, or every unread message when no id is given."""
         return service.mark_messages_read(identity.current(), payload.ids, identity.scope())
 
+    changes = APIRouter(prefix=API_PREFIX, tags=["changes"])
+
+    @changes.get(
+        "/changes",
+        response_model=ChangesResponse,
+        summary="What changed since a cursor, in order.",
+    )
+    def list_changes(
+        since: str | None = Query(
+            default=None,
+            description="The `next_cursor` of an earlier answer. It is opaque: send it back"
+            " unchanged. Left out, the feed starts at the present, so a first poll does not"
+            " deliver work that was handled hours ago.",
+        ),
+        limit: int = Query(default=100, ge=1, description="Most changes to return."),
+        scope: str | None = Query(
+            default=None,
+            description="Only the changes of this project, matched as a path. A change that"
+            " names no project is kept as well.",
+        ),
+    ) -> dict[str, Any]:
+        """Return the writes the service accepted after ``since``, oldest first, with the
+        cursor to ask again with. Each change is a short summary — kind, id, who made it, who
+        it is for, which projects it belongs to — never the content, which is read with the
+        operation that owns it. Changes to the base are visible to any token; a message appears
+        for its recipient alone, and not even for its sender. Unlike the listings of tasks and
+        messages this is not narrowed by the project of the caller's own session, because what
+        polls it routes for every session of an identity. ``gap`` true means the cursor was
+        older than what is kept, or belonged to a feed that was lost: changes were missed, and
+        the answer resumes from the oldest there is."""
+        return service.list_changes(identity.current(), since, limit, scope)
+
     presence = APIRouter(prefix=API_PREFIX, tags=["presence"])
 
     @presence.put(
@@ -635,6 +668,7 @@ def register_routes(
     app.include_router(agents)
     app.include_router(tasks)
     app.include_router(inbox)
+    app.include_router(changes)
     app.include_router(presence)
     app.include_router(documents)
     app.include_router(procedures)

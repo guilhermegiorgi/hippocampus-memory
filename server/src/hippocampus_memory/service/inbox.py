@@ -88,6 +88,16 @@ class InboxOperations(MemoryOperations):
                 )
             except ValueError as exc:
                 raise BadRequestError(str(exc)) from exc
+            # The feed carries that a message arrived and for whom, never what
+            # it says: the body is the recipient's to read, with `list_inbox`.
+            self._record_change(
+                kind="message",
+                changed_id=message.id,
+                agent=agent,
+                title=f"message from {agent.id}",
+                to=message.recipient,
+                scopes=[message.scope] if message.scope else [],
+            )
             return {"message": message.to_dict()}
 
     def list_inbox(
