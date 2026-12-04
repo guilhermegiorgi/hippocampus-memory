@@ -25,6 +25,7 @@ TOOLS = [
     "get_context",
     "get_graph",
     "get_links",
+    "get_presence",
     "get_replay",
     "get_timeline",
     "graph_metrics",

@@ -443,6 +443,8 @@ The operations are the same over REST and over MCP.
 | Send a direct message to another agent | `POST /v1/inbox` | `send_message` | everyone |
 | Read your own inbox | `GET /v1/inbox?status=unread\|all` | `list_inbox` | everyone, each its own |
 | Mark your messages as read | `POST /v1/inbox/read` | `mark_messages_read` | everyone, each its own |
+| Say which of your sessions are alive | `PUT /v1/presence` | — | everyone, each its own |
+| The sessions alive right now | `GET /v1/presence?scope=` | `get_presence` | everyone |
 | Ingest a document | `PUT /v1/documents/{id}` | `ingest_document` | everyone |
 | Search documents by meaning | `GET /v1/documents/search?q=&limit=&document=` | `search_documents` | everyone |
 | List the ingested documents | `GET /v1/documents` | `list_documents` | everyone |
@@ -481,6 +483,58 @@ push them. They live in `inbox.json` in the data folder
 next to the file of agents created through the service. Read messages are
 dropped after 30 days, and an agent can have at most 200 unread messages
 waiting. Keep the folder on a volume if the messages must outlive the container.
+
+### Which sessions are running
+
+A task says what there is to do and who is on it. It cannot say whether anybody
+is at it *this minute*, and a board that shows the work needs to: an agent
+often runs several sessions at once, one per project, and some of them are
+closed windows nobody has noticed yet.
+
+Presence answers that and nothing else. Whatever runs the sessions publishes
+them every so often:
+
+```http
+PUT /v1/presence
+{"sessions": [
+  {"key": "window-1", "state": "busy", "scope": "/srv/acme",
+   "persona": "script", "task": "paint-it", "label": "writing the tests"}
+]}
+```
+
+- **It is not part of the base, in the strongest sense of the phrase.** It is
+  held in memory and written to no file at all — not a note, not the data
+  folder. It is not in the search index, the graph, the lint, the timeline or
+  the git history, and the backup never sees it. Losing every record when the
+  service restarts is the expected behaviour: the sessions republish within one
+  period. The lasting record of work is the task.
+- **A record dies of silence.** It lives 120 seconds without being renewed and
+  is then forgotten, so a session that ends needs no closing call — which
+  matters, because a window that crashes is exactly the one that cannot say so.
+- **Records are merged, never replaced.** A publish updates the keys it names
+  and leaves the rest alone, so one token can have more than one publisher
+  without either blanking the other's sessions until its next beat.
+- **An agent publishes its own sessions only.** The identity comes from the
+  token; the body is not asked about it, and `agent` in a reply is what the
+  service filled in.
+- **The reader is given the service's clock.** Each record carries `seen_at`
+  and `expires_at`, and the listing carries `now`, so a board on another
+  machine never compares against a clock of its own.
+- **`GET /v1/presence` is not narrowed by the caller's session.** This is the
+  one place that differs from tasks and messages, and it is deliberate: a board
+  is a session like any other and has a project, so narrowing by it would show
+  the board only itself. Ask for a project with `scope`, which matches a
+  session sitting in a subfolder of it.
+- **It is a small, self-renewing thing, and it is kept that way.** An agent may
+  have 50 live sessions, and a key, a label or a last activity is one line of
+  at most 200 characters. Over that the call is refused rather than trimmed. A
+  label every agent can read is checked for credentials, as a message is. A
+  `task` is kept as text and never looked up, so a beat never touches the base.
+- **The whole call is refused when any item is wrong**, with every problem
+  listed: half a board is worse than an error on it.
+
+As with a scope and a persona, this is declared and never verified. It routes
+attention; it grants nothing.
 
 ### Documents searched by meaning
 

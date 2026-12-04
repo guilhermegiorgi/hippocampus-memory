@@ -709,3 +709,66 @@ class ErrorResponse(_Model):
     """An error response."""
 
     error: ErrorBody
+
+
+class PresenceSession(_Model):
+    """One session an agent says is alive. Declared, never verified."""
+
+    key: str = Field(
+        description="A name for the session that stays the same between beats, such as the"
+        " id of the window it runs in. It is what tells two sessions of one agent apart.",
+    )
+    state: str = Field(description="busy or idle.")
+    scope: str | None = Field(
+        default=None, description="The project the session is working on, as a path."
+    )
+    persona: str | None = Field(
+        default=None, description="The function the session is acting under."
+    )
+    task: str | None = Field(
+        default=None,
+        description="The id of the task it is on, when it is on one. It is kept as text and"
+        " never checked against the base.",
+    )
+    label: str | None = Field(
+        default=None,
+        description="A short line saying what it is doing. Every agent can read it, so it"
+        " never holds a credential.",
+    )
+    last_activity: str | None = Field(
+        default=None,
+        description="When the session last did something, as the publisher saw it. For a"
+        " reader it is information; what expires a record is the service's own clock.",
+    )
+
+
+class PresencePublishRequest(_Model):
+    """The live sessions of the calling agent."""
+
+    sessions: list[PresenceSession] = Field(
+        default_factory=list,
+        description="One item per session. A key already present is renewed; a session that"
+        " stops publishing expires on its own, so none has to be removed by hand.",
+    )
+
+
+class PresenceRecord(PresenceSession):
+    """A session as a reader sees it."""
+
+    agent: str = Field(description="The agent that published it, taken from its token.")
+    seen_at: str | None = Field(
+        default=None, description="When the service received this record, by its own clock."
+    )
+    expires_at: str | None = Field(
+        default=None, description="When it is dropped unless it is renewed first."
+    )
+
+
+class PresenceResponse(_Model):
+    """The sessions alive right now."""
+
+    sessions: list[PresenceRecord]
+    count: int
+    seconds: int = Field(description="How long a record lives without being renewed.")
+    now: str = Field(description="The service's clock, so a reader compares against it.")
+    scope: str | None = Field(default=None, description="The project asked for, if any.")

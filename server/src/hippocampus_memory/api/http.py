@@ -70,6 +70,8 @@ from .schemas import (
     MessagesReadRequest,
     MessagesReadResponse,
     NoteWriteRequest,
+    PresencePublishRequest,
+    PresenceResponse,
     ProcedureRecordRequest,
     ProcedureRecordResponse,
     ReplayResponse,
@@ -471,6 +473,41 @@ def register_routes(
         """Mark the given messages as read, or every unread message when no id is given."""
         return service.mark_messages_read(identity.current(), payload.ids, identity.scope())
 
+    presence = APIRouter(prefix=API_PREFIX, tags=["presence"])
+
+    @presence.put(
+        "/presence",
+        response_model=PresenceResponse,
+        summary="Say which of your sessions are alive.",
+    )
+    def publish_presence(payload: PresencePublishRequest) -> dict[str, Any]:
+        """Record or renew the live sessions of the calling agent, and return them. An agent
+        publishes its own sessions only: the identity comes from the token, and the body says
+        nothing about it. Presence is not part of the base — it is held in memory, written to
+        no file, and forgotten when it stops being renewed or when the service restarts. The
+        lasting record of work is the task. Any role may publish."""
+        return service.publish_presence(
+            identity.current(), [item.model_dump() for item in payload.sessions]
+        )
+
+    @presence.get(
+        "/presence",
+        response_model=PresenceResponse,
+        summary="The sessions that are alive right now.",
+    )
+    def list_presence(
+        scope: str | None = Query(
+            default=None,
+            description="Only the sessions of this project, matched as a path. Left out,"
+            " every live session is returned.",
+        ),
+    ) -> dict[str, Any]:
+        """Return every session alive right now, of every agent. Unlike the listings of tasks
+        and messages, this one is not narrowed by the project of the caller's own session: a
+        board has a project like anything else, and narrowing by it would show the board only
+        itself. Ask for a project with ``scope``."""
+        return service.list_presence(scope)
+
     documents = APIRouter(prefix=API_PREFIX, tags=["documents"])
 
     @documents.put(
@@ -598,6 +635,7 @@ def register_routes(
     app.include_router(agents)
     app.include_router(tasks)
     app.include_router(inbox)
+    app.include_router(presence)
     app.include_router(documents)
     app.include_router(procedures)
     app.include_router(remote)
