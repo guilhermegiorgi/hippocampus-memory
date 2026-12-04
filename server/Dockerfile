@@ -14,10 +14,27 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 
+# The dependencies are installed from `uv.lock`, which is the set the test
+# suite runs against. `pip install .` resolved them afresh on every build,
+# because the layer is rebuilt whenever the sources change, so two images built
+# from the same commit could hold different libraries — and one of them could
+# hold a release that came out in between and breaks on the first request. That
+# is not a risk worth carrying for a service whose whole job is to be there.
+COPY --from=ghcr.io/astral-sh/uv:0.7.21 /uv /usr/local/bin/uv
+
 WORKDIR /app
-COPY server/pyproject.toml server/README.md ./
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PROJECT_ENVIRONMENT=/usr/local
+
+# The dependencies first, in a layer of their own: they change with the lock
+# file, not with the code, so a change to the service does not reinstall them.
+COPY server/pyproject.toml server/uv.lock ./
+RUN uv sync --frozen --no-install-project --no-dev
+
+COPY server/README.md ./
 COPY server/src/ ./src/
-RUN pip install --no-cache-dir .
+RUN uv sync --frozen --no-editable --no-dev
 
 # The guide every base carries, for a base created inside the container.
 COPY AGENTS.md /opt/hippocampus/guide/AGENTS.md

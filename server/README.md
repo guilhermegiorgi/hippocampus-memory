@@ -823,6 +823,16 @@ the image carries the guide:
 $ docker build -f server/Dockerfile -t hippocampus-memory .
 ```
 
+The image installs its libraries from `uv.lock`, which is the set the test
+suite runs against, so an image is the versions that were tested and two builds
+of one commit hold the same ones. This is not a nicety. The build installed
+them with `pip install .` until 2026-12-04, resolving afresh every time the
+sources changed, and a deploy that day came up answering 500 to every request,
+`/health` included: a transitive dependency had released a version whose
+signature no longer matched what FastAPI calls. Nothing in the service had
+changed. To move a library on purpose, change `pyproject.toml`, run
+`uv lock`, and let the tests say whether it holds.
+
 The base and the agents are not part of the image. They live in the folder
 mounted at `/data`, which can start empty: the container then creates a base
 there, with the guide and a git repository of its own, and says so in its log.
