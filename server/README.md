@@ -260,7 +260,7 @@ A session that always acts under the same function can say so once, for the
 whole connection, instead of repeating it in every call:
 
 ```
-X-Hippocampus-Persona: roteiro
+X-Hippocampus-Persona: script
 ```
 
 - It is the default for what the connection **creates**: `write_note` and

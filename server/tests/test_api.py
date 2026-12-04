@@ -302,7 +302,7 @@ async def test_search_and_tasks_take_a_persona_over_rest(client):
     assert removed.json()["task"]["persona"] is None
 
 
-PERSONA_HEADER = {"X-Hippocampus-Persona": "roteiro"}
+PERSONA_HEADER = {"X-Hippocampus-Persona": "script"}
 
 
 async def test_a_connection_can_declare_the_persona_its_writes_are_made_under(client):
@@ -320,8 +320,8 @@ async def test_a_connection_can_declare_the_persona_its_writes_are_made_under(cl
         "/v1/tasks", json={"id": "scene-one", "title": "Write scene one"}, headers=PERSONA_HEADER
     )
 
-    assert written.json()["note"]["frontmatter"]["persona"] == "roteiro"
-    assert (created.status_code, created.json()["task"]["persona"]) == (201, "roteiro")
+    assert written.json()["note"]["frontmatter"]["persona"] == "script"
+    assert (created.status_code, created.json()["task"]["persona"]) == (201, "script")
 
 
 async def test_what_the_call_says_wins_over_what_the_connection_declares(client):
@@ -331,18 +331,18 @@ async def test_what_the_call_says_wins_over_what_the_connection_declares(client)
         json={
             "type": "fact",
             "body": "# Budget\n\nThe budget is set.",
-            "fields": {"persona": "financeiro"},
+            "fields": {"persona": "finance"},
         },
         headers=PERSONA_HEADER,
     )
     created = await client.post(
         "/v1/tasks",
-        json={"id": "invoices", "title": "Send the invoices", "persona": "financeiro"},
+        json={"id": "invoices", "title": "Send the invoices", "persona": "finance"},
         headers=PERSONA_HEADER,
     )
 
-    assert written.json()["note"]["frontmatter"]["persona"] == "financeiro"
-    assert created.json()["task"]["persona"] == "financeiro"
+    assert written.json()["note"]["frontmatter"]["persona"] == "finance"
+    assert created.json()["task"]["persona"] == "finance"
 
 
 async def test_changing_a_task_never_takes_the_persona_from_the_connection(client):

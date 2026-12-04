@@ -312,7 +312,7 @@ async def test_the_mcp_tools_take_the_persona_the_connection_declared(mcp_client
     """
     from hippocampus_memory.api.identity import declaring_persona
 
-    with acting_as(collaborator), declaring_persona("arquitetura"):
+    with acting_as(collaborator), declaring_persona("architecture"):
         written = await mcp_client.call_tool(
             "write_note",
             {"note_id": "cache", "note_type": "fact", "body": "# Cache\n\nIt is warm."},
@@ -321,11 +321,11 @@ async def test_the_mcp_tools_take_the_persona_the_connection_declared(mcp_client
             "create_task", {"task_id": "warm-it", "title": "Warm the cache"}
         )
         named = await mcp_client.call_tool(
-            "create_task", {"task_id": "cool-it", "title": "Cool it", "persona": "infraestrutura"}
+            "create_task", {"task_id": "cool-it", "title": "Cool it", "persona": "infrastructure"}
         )
 
     assert json.loads(written.content[0].text)["note"]["frontmatter"]["persona"] == (
-        "arquitetura"
+        "architecture"
     )
-    assert json.loads(created.content[0].text)["task"]["persona"] == "arquitetura"
-    assert json.loads(named.content[0].text)["task"]["persona"] == "infraestrutura"
+    assert json.loads(created.content[0].text)["task"]["persona"] == "architecture"
+    assert json.loads(named.content[0].text)["task"]["persona"] == "infrastructure"
