@@ -256,6 +256,24 @@ says it is acting under, such as `marketing`.
 - A note or a task without a persona is read and listed as before. Nothing is
   migrated.
 
+A session that always acts under the same function can say so once, for the
+whole connection, instead of repeating it in every call:
+
+```
+X-Hippocampus-Persona: script
+```
+
+- It is the default for what the connection **creates**: `write_note` and
+  `create_task` take it when the call names no persona. REST and MCP read the
+  same header.
+- What the call says always wins, including an empty text, which is how a
+  session with a header writes something under no persona at all.
+- `update_task` never takes it. A session that only adds a note to a task would
+  otherwise relabel a task that is not its own; to change the persona of a
+  task, say so.
+- It is declared, never checked, exactly like the field. A header proves
+  nothing about who is writing: the token remains the identity.
+
 ### Tasks
 
 A task is a note of type `task`, kept in `workstreams/tasks/`. Its `status` is

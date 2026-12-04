@@ -300,3 +300,93 @@ async def test_search_and_tasks_take_a_persona_over_rest(client):
     assert changed.json()["entry"] == "- 2026-12-03 14:05 persona: none → finance (guilherme)"
     removed = await client.patch("/v1/tasks/books", json={"persona": ""})
     assert removed.json()["task"]["persona"] is None
+
+
+PERSONA_HEADER = {"X-Hippocampus-Persona": "script"}
+
+
+async def test_a_connection_can_declare_the_persona_its_writes_are_made_under(client):
+    """One token often serves several sessions at once, one per role.
+
+    Without the header each of them has to repeat the persona in every call,
+    and the one that forgets writes a note nobody can tell apart.
+    """
+    written = await client.put(
+        "/v1/notes/opening",
+        json={"type": "fact", "body": "# Opening\n\nThe show opens on a wide shot."},
+        headers=PERSONA_HEADER,
+    )
+    created = await client.post(
+        "/v1/tasks", json={"id": "scene-one", "title": "Write scene one"}, headers=PERSONA_HEADER
+    )
+
+    assert written.json()["note"]["frontmatter"]["persona"] == "script"
+    assert (created.status_code, created.json()["task"]["persona"]) == (201, "script")
+
+
+async def test_what_the_call_says_wins_over_what_the_connection_declares(client):
+    """The header is a default for what was left out, never an override."""
+    written = await client.put(
+        "/v1/notes/budget",
+        json={
+            "type": "fact",
+            "body": "# Budget\n\nThe budget is set.",
+            "fields": {"persona": "finance"},
+        },
+        headers=PERSONA_HEADER,
+    )
+    created = await client.post(
+        "/v1/tasks",
+        json={"id": "invoices", "title": "Send the invoices", "persona": "finance"},
+        headers=PERSONA_HEADER,
+    )
+
+    assert written.json()["note"]["frontmatter"]["persona"] == "finance"
+    assert created.json()["task"]["persona"] == "finance"
+
+
+async def test_changing_a_task_never_takes_the_persona_from_the_connection(client):
+    """A pane that only adds a note would otherwise relabel someone else's task.
+
+    The header is a default for what is created, not a stamp on what is
+    touched: to change the persona of a task, say so.
+    """
+    await client.post("/v1/tasks", json={"id": "mixing", "title": "Mix the audio"})
+
+    noted = await client.patch(
+        "/v1/tasks/mixing", json={"note": "Started."}, headers=PERSONA_HEADER
+    )
+    named = await client.patch(
+        "/v1/tasks/mixing", json={"persona": "audio"}, headers=PERSONA_HEADER
+    )
+
+    assert noted.json()["task"]["persona"] is None
+    assert named.json()["task"]["persona"] == "audio"
+
+
+async def test_a_connection_that_declares_no_persona_writes_none(client):
+    """The header is optional, and nothing changes for a client that omits it."""
+    written = await client.put(
+        "/v1/notes/plain", json={"type": "fact", "body": "# Plain\n\nNothing declared."}
+    )
+    created = await client.post("/v1/tasks", json={"id": "plain-task", "title": "Do the thing"})
+
+    assert written.json()["note"]["frontmatter"].get("persona") is None
+    assert created.json()["task"]["persona"] is None
+
+
+async def test_an_empty_persona_in_the_call_turns_the_header_off(client):
+    """A session with a persona still needs a way to write without one."""
+    written = await client.put(
+        "/v1/notes/shared",
+        json={"type": "fact", "body": "# Shared\n\nFor everyone.", "fields": {"persona": ""}},
+        headers=PERSONA_HEADER,
+    )
+    created = await client.post(
+        "/v1/tasks",
+        json={"id": "shared-task", "title": "Everyone's task", "persona": ""},
+        headers=PERSONA_HEADER,
+    )
+
+    assert written.json()["note"]["frontmatter"].get("persona") in (None, "")
+    assert created.json()["task"]["persona"] is None

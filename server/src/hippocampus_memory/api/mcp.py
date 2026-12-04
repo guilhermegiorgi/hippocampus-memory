@@ -288,7 +288,7 @@ def build_mcp(
                 note_type,
                 body,
                 aliases or [],
-                fields or {},
+                identity.fields_with_persona(fields or {}),
             )
         )
 
@@ -594,7 +594,7 @@ def build_mcp(
                 workstream=workstream,
                 assignee=assignee,
                 due=due,
-                persona=persona,
+                persona=identity.persona_for(persona),
             )
         )
 

@@ -302,3 +302,30 @@ async def test_notes_and_tasks_take_a_persona_through_the_mcp_tools(
     assert [hit["id"] for hit in payload(found)["hits"]] == ["pricing"]
     assert payload(changed)["task"]["persona"] is None
     assert payload(listed)["tasks"] == [], "a task without a persona is not listed under one"
+
+
+async def test_the_mcp_tools_take_the_persona_the_connection_declared(mcp_client, collaborator):
+    """The same header serves REST and MCP: one middleware reads it for both.
+
+    A pane that declares its role once writes notes and tasks under it without
+    repeating it, and what the call says still wins.
+    """
+    from hippocampus_memory.api.identity import declaring_persona
+
+    with acting_as(collaborator), declaring_persona("architecture"):
+        written = await mcp_client.call_tool(
+            "write_note",
+            {"note_id": "cache", "note_type": "fact", "body": "# Cache\n\nIt is warm."},
+        )
+        created = await mcp_client.call_tool(
+            "create_task", {"task_id": "warm-it", "title": "Warm the cache"}
+        )
+        named = await mcp_client.call_tool(
+            "create_task", {"task_id": "cool-it", "title": "Cool it", "persona": "infrastructure"}
+        )
+
+    assert json.loads(written.content[0].text)["note"]["frontmatter"]["persona"] == (
+        "architecture"
+    )
+    assert json.loads(created.content[0].text)["task"]["persona"] == "architecture"
+    assert json.loads(named.content[0].text)["task"]["persona"] == "infrastructure"

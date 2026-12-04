@@ -297,7 +297,7 @@ def register_routes(
             payload.type,
             payload.body,
             payload.aliases,
-            payload.fields,
+            identity.fields_with_persona(payload.fields),
         )
 
     @router.put(
@@ -388,7 +388,7 @@ def register_routes(
             workstream=payload.workstream,
             assignee=payload.assignee,
             due=payload.due,
-            persona=payload.persona,
+            persona=identity.persona_for(payload.persona),
         )
 
     @tasks.patch(
