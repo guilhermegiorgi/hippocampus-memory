@@ -275,3 +275,26 @@ async def test_the_tools_send_list_and_mark(mcp_client: Client, owner: Agent, co
     with pytest.raises(ToolError, match="not_found"):
         with acting_as(owner):
             await mcp_client.call_tool("send_message", {"to": "ghost", "body": "Hi."})
+
+
+async def test_notes_and_tasks_take_a_persona_through_the_mcp_tools(
+    mcp_client: Client, service: BrainService, owner: Agent
+):
+    service.write_note(
+        owner, "pricing", "decision", "# Pricing\n\nFixed.", fields={"persona": "marketing"}
+    )
+    service.write_note(owner, "budget", "decision", "# Pricing of the budget\n\nYearly.")
+    with acting_as(owner):
+        created = await mcp_client.call_tool(
+            "create_task", {"task_id": "ads", "title": "Post the ads", "persona": "marketing"}
+        )
+        found = await mcp_client.call_tool(
+            "find_notes", {"query": "pricing", "persona": "marketing"}
+        )
+        changed = await mcp_client.call_tool("update_task", {"task_id": "ads", "persona": ""})
+        listed = await mcp_client.call_tool("list_tasks", {"persona": "marketing"})
+
+    assert payload(created)["task"]["persona"] == "marketing"
+    assert [hit["id"] for hit in payload(found)["hits"]] == ["pricing"]
+    assert payload(changed)["task"]["persona"] is None
+    assert payload(listed)["tasks"] == [], "a task without a persona is not listed under one"

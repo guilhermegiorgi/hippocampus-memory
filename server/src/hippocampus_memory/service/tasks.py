@@ -6,10 +6,11 @@ file that moved each time would make the history of the base harder to read.
 
 The operations give tasks a shape a dashboard can rely on. ``list_tasks`` answers
 questions such as "what is open and who holds it"; ``create_task``,
-``update_task`` and ``handoff_task`` are the only way to change the status and
-the assignee, so those two fields always mean what they say. Every change is a
-dated entry on the task, signed by the agent that made it, and the task keeps
-the whole history of who did what with it.
+``update_task`` and ``handoff_task`` are the only way to change the status, the
+assignee and the persona, so those fields always mean what they say. Every
+change is a dated entry on the task, signed by the agent that made it, and the
+task keeps the whole history of who did what with it.
+
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ _FINISHED = frozenset(FINISHED_STATUSES)
 _CONTEXT_TASKS = 10
 
 #: Fields of a task that only the task operations change.
-_MANAGED_FIELDS = ("status", "assignee", "opened", "closed", "updated")
+_MANAGED_FIELDS = ("status", "assignee", "persona", "opened", "closed", "updated")
 
 _RESERVED_FIELDS = ("id", "type", "aliases", "author")
 
@@ -65,16 +66,19 @@ class TaskOperations(ServiceCore):
         assignee: str | None = None,
         workstream: str | None = None,
         limit: int | None = None,
+        persona: str | None = None,
     ) -> dict[str, Any]:
         """Return the tasks that match the given filters.
 
         ``status`` is one status, several separated by commas, or ``all``. By
-        default only the tasks that are not finished are returned. ``assignee``
-        and ``workstream`` are exact ids. The tasks come with the field values a
-        dashboard shows, most recently changed first.
+        default only the tasks that are not finished are returned. ``assignee``,
+        ``workstream`` and ``persona`` are exact matches, on an agent id, on a
+        workstream id and on the persona a task declares. The tasks come with
+        the field values a dashboard shows, most recently changed first.
         """
         statuses = self._statuses(status)
         cap = max(1, min(int(limit or self.limits.max_tasks), self.limits.max_tasks))
+        wanted_persona = persona.strip() if persona else ""
         with self._lock:
             self._sync()
             metas = self.index.with_field("task", "status", statuses)
@@ -83,6 +87,8 @@ class TaskOperations(ServiceCore):
                 tasks = [task for task in tasks if _field(task, "assignee") == assignee]
             if workstream:
                 tasks = [task for task in tasks if _field(task, "workstream") == workstream]
+            if wanted_persona:
+                tasks = [task for task in tasks if task.persona == wanted_persona]
             tasks.sort(key=lambda task: task.id)
             tasks.sort(key=lambda task: _field(task, "updated") or "", reverse=True)
             truncated = len(tasks) > cap
@@ -115,13 +121,16 @@ class TaskOperations(ServiceCore):
         workstream: str | None = None,
         assignee: str | None = None,
         due: str | None = None,
+        persona: str | None = None,
     ) -> dict[str, Any]:
         """Create a task and return it. Every role may create a task.
 
         The title is the heading of the note. ``body`` says what the task is,
         for whom and why; ``done_when`` says how one tells it is finished.
         ``workstream`` is the id of the workstream the task belongs to, when
-        there is one. A new task is ``open``.
+        there is one. ``persona`` is the function the task is declared under,
+        which the agent gives and the service does not check. A new task is
+        ``open``.
         """
         title = " ".join((title or "").split())
         if not title:
@@ -132,6 +141,7 @@ class TaskOperations(ServiceCore):
                 " start and end with a letter or a digit"
             )
         text = self._task_body(title, body, done_when)
+        persona_name = self._check_persona(persona)
         with self._lock:
             self._sync()
             if self.index.resolve(task_id) is not None:
@@ -151,6 +161,8 @@ class TaskOperations(ServiceCore):
                 fields["assignee"] = assignee_id
             if due_date:
                 fields["due"] = due_date
+            if persona_name:
+                fields["persona"] = persona_name
             self._reject(
                 validate_note(
                     note_id=task_id,
@@ -183,16 +195,17 @@ class TaskOperations(ServiceCore):
         assignee: str | None = None,
         due: str | None = None,
         note: str | None = None,
+        persona: str | None = None,
     ) -> dict[str, Any]:
-        """Change the status, the assignee or the due date of a task, or add a note to it.
+        """Change the status, the assignee, the due date or the persona of a task, or add a note.
 
         The agent a task is assigned to may change it; so may the owner and the
         curator. Taking a task that nobody holds needs only ``status="doing"``:
         it is then assigned to the caller. A task is marked ``blocked``,
         ``done`` or ``dropped`` only with a ``note`` that says why, and only its
-        assignee, the owner or the curator may finish it. ``assignee`` or
-        ``due`` given as an empty text removes the value. Every change is one
-        dated entry on the task.
+        assignee, the owner or the curator may finish it. ``assignee``, ``due``
+        or ``persona`` given as an empty text removes the value. Every change is
+        one dated entry on the task.
         """
         note_text = (note or "").strip()
         with self._lock:
@@ -246,6 +259,13 @@ class TaskOperations(ServiceCore):
                 if new_due != _field(task, "due"):
                     changes.append(f"due: {_field(task, 'due') or 'none'} → {new_due or 'none'}")
             fields["due"] = new_due
+
+            new_persona = task.persona or None
+            if persona is not None:
+                new_persona = self._check_persona(persona)
+                if new_persona != (task.persona or None):
+                    changes.append(f"persona: {task.persona or 'none'} → {new_persona or 'none'}")
+            fields["persona"] = new_persona
 
             if not changes and not note_text:
                 raise BadRequestError(
@@ -417,6 +437,7 @@ class TaskOperations(ServiceCore):
             "author": note.author,
             "status": note.status,
             "assignee": _field(note, "assignee"),
+            "persona": _field(note, "persona"),
             "workstream": _field(note, "workstream"),
             "due": _field(note, "due"),
             "opened": _field(note, "opened"),

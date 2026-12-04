@@ -232,6 +232,23 @@ change. And an agent never creates another one with a role as high as its own.
 Since no owner is created through the service, none needs to be revoked through
 it: an owner is removed by changing the configuration.
 
+### One token, several personas
+
+An agent that acts in several functions does not need a token for each one. In
+every note and every task it writes, it may declare a `persona`: the function it
+says it is acting under, such as `marketing`.
+
+- A note declares it in `fields`, as in `{"persona": "marketing"}`. A task takes
+  it with `create_task` and changes it with `update_task`, where an empty text
+  removes it.
+- The persona is free text on one line. The service checks only that shape, and
+  never whether the persona exists: the agent declares it, so it proves nothing
+  about who wrote. The identity and the permissions stay with the token.
+- `find_notes` and `GET /v1/notes/search` keep only the notes of one persona
+  with `persona=`, and so does `GET /v1/tasks` for tasks. The match is exact.
+- A note or a task without a persona is read and listed as before. Nothing is
+  migrated.
+
 ### Tasks
 
 A task is a note of type `task`, kept in `workstreams/tasks/`. Its `status` is
@@ -275,10 +292,12 @@ The rules of a task:
   says why. Only its assignee, the owner or the curator may finish it.
 - Every change is a dated entry on the task, signed by the agent that made it.
   The task keeps the whole history of who did what with it.
-- The status, the assignee and the dates of a task change only through the task
-  operations. `write_note` can replace the text of a task, and keeps its state.
+- The status, the assignee, the persona and the dates of a task change only
+  through the task operations. `write_note` can replace the text of a task, and
+  keeps its state.
 - The assignee is always an agent that may use the base, so a dashboard never
-  shows a name that does not exist.
+  shows a name that does not exist. The persona is not checked: see
+  [One token, several personas](#one-token-several-personas).
 
 `handoff_task` hands a task to another agent. It writes on the task what was
 done, what comes next and what blocks it, and makes the other agent the
@@ -287,13 +306,14 @@ This is the handover between agents; `set_handoff` remains the handover of a
 whole session.
 
 A dashboard reads `GET /v1/tasks`. By default it returns the tasks that are not
-finished, most recently changed first, each with its status, assignee,
+finished, most recently changed first, each with its status, assignee, persona,
 workstream and dates. Filters:
 
 | Question | Call |
 |---|---|
 | What is open? | `GET /v1/tasks` |
 | What does one agent have to do? | `GET /v1/tasks?assignee=atlas` |
+| What does one persona have to do? | `GET /v1/tasks?persona=marketing` |
 | What does one workstream still hold? | `GET /v1/tasks?workstream=renewal` |
 | What was finished? | `GET /v1/tasks?status=done` |
 | Everything, for a history view | `GET /v1/tasks?status=all` |
@@ -328,7 +348,7 @@ The operations are the same over REST and over MCP.
 | To do this | REST | MCP tool | Who may |
 |---|---|---|---|
 | Get what to read first | `GET /v1/context?task=` | `get_context` | everyone |
-| Search by words | `GET /v1/notes/search?q=` | `find_notes` | everyone |
+| Search by words | `GET /v1/notes/search?q=&persona=` | `find_notes` | everyone |
 | Read a note | `GET /v1/notes/{id}` | `read_note` | everyone |
 | Follow links in both directions | `GET /v1/notes/{id}/links` | `get_links` | everyone |
 | See the notes and links as a graph | `GET /v1/graph?note=&depth=&type=` | `get_graph` | everyone |
@@ -423,6 +443,9 @@ orphans by type.
 - Every `[[id]]` link points to an existing note. So does every id listed in
   `supersedes`, in `contradicts`, and in the reference fields of the type, such
   as the `workstream` of a task.
+- A `persona`, when a note declares one, is a short text on one line. The
+  service checks only that: the agent declares it, and the token remains the
+  identity.
 - No content looks like a credential. A token issued by the service starts with
   `hc_` and is refused anywhere in a base.
 
@@ -558,6 +581,11 @@ $ docker run -d --name hippocampus -p 8000:8000 \
 Then fill in the `index.md` of the base, which the volume holds at `base/index.md`.
 The service never starts without an agent, because it would otherwise reject
 every request. When it finds none, it says how to declare one.
+
+The guide is copied into a base only when the base is created. A base that
+already has an `AGENTS.md` keeps it when the image changes, and
+`get_context` with `include_guide` returns that file. To bring a base the new
+guide of a release, replace its `AGENTS.md` by hand.
 
 ### In a panel, such as EasyPanel
 

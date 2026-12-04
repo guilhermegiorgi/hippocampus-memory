@@ -307,13 +307,18 @@ class SearchIndex:
             rows = self._conn.execute(sql + " ORDER BY relative_path", params).fetchall()
         return [_meta(row) for row in rows]
 
-    def recent(self, note_type: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    def recent(
+        self, note_type: str | None = None, limit: int = 20, field: tuple[str, str] | None = None
+    ) -> list[dict[str, Any]]:
         """Return the most recently changed notes. Used when a search has no words."""
-        sql = (
-            "SELECT id, relative_path, type, title FROM notes"
-            f"{' WHERE type = ?' if note_type else ''} ORDER BY mtime_ns DESC LIMIT ?"
-        )
-        params: tuple[Any, ...] = ((note_type,) if note_type else ()) + (limit,)
+        sql = "SELECT n.id, n.relative_path, n.type, n.title FROM notes n WHERE 1=1"
+        params: list[Any] = []
+        if note_type:
+            sql += " AND n.type = ?"
+            params.append(note_type)
+        clause, values = _field_clause(field)
+        sql += clause + " ORDER BY n.mtime_ns DESC LIMIT ?"
+        params += [*values, limit]
         with self._lock:
             rows = self._conn.execute(sql, params).fetchall()
         return [_hit(row, 0.0, "") for row in rows]
@@ -365,7 +370,11 @@ class SearchIndex:
     # -- Search ------------------------------------------------------------
 
     def search(
-        self, query: str, note_type: str | None = None, limit: int = 20
+        self,
+        query: str,
+        note_type: str | None = None,
+        limit: int = 20,
+        field: tuple[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Search the base for the words of ``query``.
 
@@ -373,21 +382,27 @@ class SearchIndex:
         full-text search available, notes containing every word come first,
         ranked by relevance; if none does, notes containing any word are
         returned. A note whose id or an alias equals the whole query is always
-        returned first.
+        returned first. With ``field``, a name and a value, only the notes whose
+        frontmatter field of that name has that value are returned.
         """
         tokens = tokens_of(query)
         if not tokens:
-            return self.recent(note_type, limit)
+            return self.recent(note_type, limit, field)
         if self.fts_enabled:
-            hits = self._search_full_text(tokens, note_type, limit, operator="AND")
+            hits = self._search_full_text(tokens, note_type, limit, "AND", field)
             if not hits and len(tokens) > 1:
-                hits = self._search_full_text(tokens, note_type, limit, operator="OR")
+                hits = self._search_full_text(tokens, note_type, limit, "OR", field)
         else:
-            hits = self._search_substring(tokens, note_type, limit)
+            hits = self._search_substring(tokens, note_type, limit, field)
         return _promote_exact(hits, query)
 
     def _search_full_text(
-        self, tokens: list[str], note_type: str | None, limit: int, operator: str
+        self,
+        tokens: list[str],
+        note_type: str | None,
+        limit: int,
+        operator: str,
+        field: tuple[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         expression = f" {operator} ".join(f'"{token}"' for token in tokens)
         sql = """
@@ -402,14 +417,19 @@ class SearchIndex:
         if note_type is not None:
             sql += " AND n.type = ?"
             params.append(note_type)
-        sql += " ORDER BY score, n.relative_path LIMIT ?"
-        params.append(limit)
+        clause, values = _field_clause(field)
+        sql += clause + " ORDER BY score, n.relative_path LIMIT ?"
+        params += [*values, limit]
         with self._lock:
             rows = self._conn.execute(sql, params).fetchall()
         return [_hit(row, -float(row["score"]), " ".join(row["snippet"].split())) for row in rows]
 
     def _search_substring(
-        self, tokens: list[str], note_type: str | None, limit: int
+        self,
+        tokens: list[str],
+        note_type: str | None,
+        limit: int,
+        field: tuple[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Search without FTS5: every word must appear as a substring.
 
@@ -433,8 +453,9 @@ class SearchIndex:
         if note_type is not None:
             sql += " AND n.type = ?"
             params.append(note_type)
-        sql += " ORDER BY n.relative_path LIMIT ?"
-        params.append(limit)
+        clause, values = _field_clause(field)
+        sql += clause + " ORDER BY n.relative_path LIMIT ?"
+        params += [*values, limit]
         with self._lock:
             rows = self._conn.execute(sql, params).fetchall()
         return [_hit(row, 0.0, _substring_snippet(row["body"], tokens)) for row in rows]
@@ -448,6 +469,22 @@ def entry_for_path(note: Note) -> FileEntry:
         path=note.path,
         mtime_ns=stat.st_mtime_ns,
         size=stat.st_size,
+    )
+
+
+def _field_clause(field: tuple[str, str] | None) -> tuple[str, list[Any]]:
+    """Return the SQL that keeps only the notes with one frontmatter field value.
+
+    Returns the clause, to add to a query that names the table ``notes`` as
+    ``n``, and its parameters. Without a field, both are empty.
+    """
+    if field is None:
+        return "", []
+    name, value = field
+    return (
+        " AND n.relative_path IN"
+        " (SELECT relative_path FROM note_fields WHERE name = ? AND value = ?)",
+        [name, value],
     )
 
 

@@ -94,18 +94,29 @@ class MemoryOperations(TaskOperations):
             return payload
 
     def find_notes(
-        self, query: str, note_type: str | None = None, limit: int = 20
+        self,
+        query: str,
+        note_type: str | None = None,
+        limit: int = 20,
+        persona: str | None = None,
     ) -> dict[str, Any]:
         """Search the base for the words of ``query``.
 
         A note matches on its id, title, aliases or body. Hits are ranked by
-        relevance, and a note whose id equals the query comes first.
+        relevance, and a note whose id equals the query comes first. With
+        ``persona``, only the notes that declare that persona are returned.
         """
         self._check_type(note_type)
+        declared = self._check_persona(persona)
         with self._lock:
             self._sync()
-            hits = self.index.search(query, note_type, self._clamp(limit))
-        return {"query": query, "type": note_type, "hits": hits}
+            hits = self.index.search(
+                query,
+                note_type,
+                self._clamp(limit),
+                ("persona", declared) if declared else None,
+            )
+        return {"query": query, "type": note_type, "persona": declared, "hits": hits}
 
     def read_note(self, note_id: str) -> dict[str, Any]:
         """Return one note by id: frontmatter, body, links and format problems."""
@@ -292,8 +303,18 @@ class MemoryOperations(TaskOperations):
         requires the curator or the owner. A task is created with
         :meth:`create_task`, and its status and its assignee change with the
         task operations.
+
+        A note may declare a ``persona`` in ``fields``, the function the agent
+        says it is acting under. The service only checks its shape, and an empty
+        persona is left out, which is how a replacement removes it.
         """
         sent = dict(fields or {})
+        if isinstance(sent.get("persona"), str):
+            if sent["persona"].strip():
+                sent["persona"] = sent["persona"].strip()
+            else:
+                # An empty persona means none, so the field is left out.
+                del sent["persona"]
         clean_aliases = [str(alias).strip() for alias in aliases]
         with self._lock:
             self._sync()

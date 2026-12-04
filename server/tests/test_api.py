@@ -263,3 +263,37 @@ async def test_the_mcp_endpoint_answers_only_with_a_token(client):
     assert response.status_code == 200
     assert "text/event-stream" in response.headers["content-type"]
     assert "Hippocampus Memory" in response.text
+
+
+async def test_search_and_tasks_take_a_persona_over_rest(client):
+    pricing = {
+        "type": "decision",
+        "body": "# Pricing\n\nFixed.",
+        "fields": {"persona": "marketing"},
+    }
+    written = await client.put("/v1/notes/pricing", json=pricing)
+    assert written.json()["note"]["frontmatter"]["persona"] == "marketing"
+    await client.put(
+        "/v1/notes/budget", json={"type": "decision", "body": "# Pricing of the budget\n\nYearly."}
+    )
+
+    searched = await client.get("/v1/notes/search", params={"q": "pricing", "persona": "marketing"})
+    assert ([hit["id"] for hit in searched.json()["hits"]], searched.json()["persona"]) == (
+        ["pricing"],
+        "marketing",
+    )
+    refused = await client.get("/v1/notes/search", params={"q": "pricing", "persona": "two\nlines"})
+    assert (refused.status_code, refused.json()["error"]["code"]) == (400, "bad_request")
+
+    created = await client.post(
+        "/v1/tasks", json={"id": "ads", "title": "Post the ads", "persona": "marketing"}
+    )
+    assert (created.status_code, created.json()["task"]["persona"]) == (201, "marketing")
+    await client.post("/v1/tasks", json={"id": "books", "title": "Close the books"})
+    listed = await client.get("/v1/tasks", params={"persona": "marketing"})
+    assert [task["id"] for task in listed.json()["tasks"]] == ["ads"]
+
+    changed = await client.patch("/v1/tasks/books", json={"persona": "finance"})
+    assert changed.json()["entry"] == "- 2026-12-03 14:05 persona: none → finance (guilherme)"
+    removed = await client.patch("/v1/tasks/books", json={"persona": ""})
+    assert removed.json()["task"]["persona"] is None

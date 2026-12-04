@@ -33,6 +33,9 @@ REFERENCE_FIELDS = ("supersedes", "contradicts")
 
 _MAX_ALIAS_LENGTH = 120
 
+#: Longest persona a note or a task may declare.
+_MAX_PERSONA_LENGTH = 120
+
 
 @dataclass(frozen=True)
 class Issue:
@@ -118,6 +121,25 @@ def _is_value(value: Any) -> bool:
     )
 
 
+def persona_problem(value: Any) -> str | None:
+    """Return why ``value`` is not a persona, or ``None`` when it is one.
+
+    A persona is a short text on one line, such as ``marketing``. The service
+    only checks that shape: it never checks that the persona exists, because the
+    agent declares it and the token remains the identity.
+    """
+    if not isinstance(value, str):
+        return "the persona must be a text"
+    if not value.strip():
+        return "the persona, when given, is not empty; leave the field out to say none"
+    if len(value.strip()) > _MAX_PERSONA_LENGTH or "\n" in value or "\r" in value:
+        return (
+            "the persona must be a text of at most"
+            f" {_MAX_PERSONA_LENGTH} characters, on one line, such as 'marketing'"
+        )
+    return None
+
+
 def validate_note(
     *,
     note_id: str,
@@ -179,6 +201,10 @@ def validate_note(
                     " or a list of those",
                 )
             )
+    if fields.get("persona") is not None:
+        problem = persona_problem(fields["persona"])
+        if problem:
+            issues.append(Issue("invalid-field-value", problem))
     # The reference fields of every type, then those of this one, such as the
     # workstream of a task.
     references = REFERENCE_FIELDS + (spec.references if spec is not None else ())
