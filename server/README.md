@@ -370,6 +370,14 @@ The rules of a task:
 - The status, the assignee, the persona and the dates of a task change only
   through the task operations. `write_note` can replace the text of a task, and
   keeps its state.
+- A task can be set aside until a day with `defer_until` (`YYYY-MM-DD`, today
+  or later). It stays `open` and keeps its assignee; a dashboard reads the day
+  to keep it out of the way until then and bring it back on that day. An empty
+  text removes it, and finishing the task removes it too. Like every other
+  change, it is a dated entry on the task.
+- A task created by the service records `opened_at` (`YYYY-MM-DD HH:MM`) next
+  to `opened`, for a dashboard that counts the hours a task has waited. Tasks
+  older than that field have only `opened`.
 - The assignee is always an agent that may use the base, so a dashboard never
   shows a name that does not exist. The persona is not checked: see
   [One token, several personas](#one-token-several-personas).

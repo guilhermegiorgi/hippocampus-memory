@@ -15,6 +15,7 @@ task keeps the whole history of who did what with it.
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Mapping
 from typing import Any
 
@@ -141,6 +142,7 @@ class TaskOperations(ServiceCore):
         persona: str | None = None,
         scope: str | None = None,
         session_scope: str | None = None,
+        defer_until: str | None = None,
     ) -> dict[str, Any]:
         """Create a task and return it. Every role may create a task.
 
@@ -160,6 +162,10 @@ class TaskOperations(ServiceCore):
         it win would address a task to whoever typed it rather than to whoever
         the work belongs to. A new task is
         ``open``.
+
+        ``defer_until`` is the day the task comes back into view: until then it
+        stays open but is not waiting on anyone, so a dashboard may set it
+        aside. It cannot be a day already gone.
         """
         title = " ".join((title or "").split())
         if not title:
@@ -179,9 +185,11 @@ class TaskOperations(ServiceCore):
             assignee_id = self._check_assignee(assignee, agent)
             due_date = self._check_due(due)
             now = self._now()
+            deferred = self._check_defer(defer_until, now)
             fields: dict[str, Any] = {
                 "status": "open",
                 "opened": now.date().isoformat(),
+                "opened_at": timestamp(now),
                 "updated": timestamp(now),
             }
             if workstream_id:
@@ -190,6 +198,8 @@ class TaskOperations(ServiceCore):
                 fields["assignee"] = assignee_id
             if due_date:
                 fields["due"] = due_date
+            if deferred:
+                fields["defer_until"] = deferred
             if persona_name:
                 fields["persona"] = persona_name
             declared = self._check_scope(scope) or self._inherited_scope(session_scope, workstream)
@@ -230,6 +240,7 @@ class TaskOperations(ServiceCore):
         note: str | None = None,
         persona: str | None = None,
         scope: str | None = None,
+        defer_until: str | None = None,
     ) -> dict[str, Any]:
         """Change the status, assignee, due date, persona or project of a task, or add a note.
 
@@ -238,8 +249,12 @@ class TaskOperations(ServiceCore):
         it is then assigned to the caller. A task is marked ``blocked``,
         ``done`` or ``dropped`` only with a ``note`` that says why, and only its
         assignee, the owner or the curator may finish it. ``assignee``, ``due``,
-        ``persona`` or ``scope`` given as an empty text removes the value. Every
-        change is one dated entry on the task.
+        ``persona``, ``scope`` or ``defer_until`` given as an empty text removes the
+        value. Every change is one dated entry on the task.
+
+        ``defer_until`` sets a task aside until a day that has not passed. A task
+        that is finished is no longer deferred: the field goes with it, since a
+        date on a closed task would only bring it back into view by mistake.
 
         ``scope`` is the project the task belongs to. It is the only way to
         address a task that already exists, since the project it inherits from
@@ -303,6 +318,16 @@ class TaskOperations(ServiceCore):
                     changes.append(f"due: {_field(task, 'due') or 'none'} → {new_due or 'none'}")
             fields["due"] = new_due
 
+            old_defer = _field(task, "defer_until")
+            new_defer = old_defer
+            if defer_until is not None:
+                new_defer = self._check_defer(defer_until, now)
+            if new_status in _FINISHED:
+                new_defer = None
+            if new_defer != old_defer:
+                changes.append(f"defer_until: {old_defer or 'none'} → {new_defer or 'none'}")
+            fields["defer_until"] = new_defer
+
             new_persona = task.persona or None
             if persona is not None:
                 new_persona = self._check_persona(persona)
@@ -323,8 +348,8 @@ class TaskOperations(ServiceCore):
 
             if not changes and not note_text:
                 raise BadRequestError(
-                    "nothing to change: give a status, an assignee, a due date, a persona,"
-                    " a project or a note"
+                    "nothing to change: give a status, an assignee, a due date, a deferral,"
+                    " a persona, a project or a note"
                 )
             entry_text = "; ".join(changes) + (f" — {note_text}" if note_text else "")
             self._reject(validate_text(entry_text, self._known_ids(), self.limits.max_entry_bytes))
@@ -573,7 +598,9 @@ class TaskOperations(ServiceCore):
             "workstream": _field(note, "workstream"),
             "scope": _field(note, "scope"),
             "due": _field(note, "due"),
+            "defer_until": _field(note, "defer_until"),
             "opened": _field(note, "opened"),
+            "opened_at": _field(note, "opened_at"),
             "closed": _field(note, "closed"),
             "updated": _field(note, "updated"),
         }
@@ -691,6 +718,25 @@ class TaskOperations(ServiceCore):
         if not is_date(due):
             raise BadRequestError(f"invalid due date {value!r}: use YYYY-MM-DD")
         return due
+
+    @staticmethod
+    def _check_defer(value: str | None, now: dt.datetime) -> str | None:
+        """Return a valid day to defer a task to, or ``None`` for none.
+
+        A day already gone is refused: deferring to the past would set nothing
+        aside, and it is more likely a mistyped year than a wish.
+        """
+        if value is None or not str(value).strip():
+            return None
+        day = str(value).strip()
+        if not is_date(day):
+            raise BadRequestError(f"invalid defer_until {value!r}: use YYYY-MM-DD")
+        if day < now.date().isoformat():
+            raise BadRequestError(
+                f"defer_until {day} has already passed: give today or a later day,"
+                " or an empty text to remove it"
+            )
+        return day
 
     @staticmethod
     def _task_body(title: str, body: str, done_when: str | None) -> str:

@@ -239,7 +239,7 @@ def validate_note(
     if note_type == "comms" and fields.get("date") and not is_date(str(fields["date"])):
         issues.append(Issue("invalid-field-value", "the date of a conversation must be YYYY-MM-DD"))
     if note_type == "task":
-        for name in ("opened", "closed", "due"):
+        for name in ("opened", "closed", "due", "defer_until"):
             if fields.get(name) and not is_date(str(fields[name])):
                 issues.append(
                     Issue("invalid-field-value", f"the {name} date of a task must be YYYY-MM-DD")

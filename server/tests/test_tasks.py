@@ -47,7 +47,9 @@ def test_a_task_is_created_open_with_the_fields_a_board_reads(service: BrainServ
         "workstream": "renewal",
         "scope": None,
         "due": "2026-12-10",
+        "defer_until": None,
         "opened": "2026-12-03",
+        "opened_at": STAMP,
         "closed": None,
         "updated": STAMP,
     }
@@ -410,3 +412,51 @@ def test_the_persona_of_a_task_changes_only_through_the_task_operations(
     # Replacing the text of a task keeps its persona, as it keeps its state.
     service.write_note(owner, "ads", "task", "# Post the ads\n\nLater.")
     assert service.read_note("ads")["frontmatter"]["persona"] == "marketing"
+
+
+# -- Setting a task aside ---------------------------------------------------------
+
+
+def test_a_task_can_be_set_aside_until_a_day_and_brought_back(service: BrainService, owner: Agent):
+    created = service.create_task(owner, "renew", "Renew", defer_until="2026-12-08")
+    assert created["task"]["defer_until"] == "2026-12-08"
+    assert created["task"]["status"] == "open"
+
+    moved = service.update_task(owner, "renew", defer_until="2026-12-10")
+    assert moved["task"]["defer_until"] == "2026-12-10"
+    assert "defer_until: 2026-12-08 → 2026-12-10" in moved["entry"]
+
+    back = service.update_task(owner, "renew", defer_until="")
+    assert back["task"]["defer_until"] is None
+    assert "defer_until: 2026-12-10 → none" in back["entry"]
+
+
+def test_a_task_set_aside_is_still_listed_with_its_day(service: BrainService, owner: Agent):
+    service.create_task(owner, "renew", "Renew", assignee="guilherme", defer_until="2026-12-08")
+
+    listed = service.list_tasks()["tasks"]
+    context = service.get_context(agent=owner)
+
+    assert [task["defer_until"] for task in listed] == ["2026-12-08"]
+    assert [task["defer_until"] for task in context["open_tasks"] if task["id"] == "renew"] == [
+        "2026-12-08"
+    ]
+
+
+def test_a_task_is_not_set_aside_to_a_day_already_gone(service: BrainService, owner: Agent):
+    with pytest.raises(BadRequestError, match="already passed"):
+        service.create_task(owner, "renew", "Renew", defer_until="2026-12-02")
+    with pytest.raises(BadRequestError, match="invalid defer_until"):
+        service.create_task(owner, "renew", "Renew", defer_until="next week")
+
+    today = service.create_task(owner, "renew", "Renew", defer_until="2026-12-03")
+    assert today["task"]["defer_until"] == "2026-12-03"
+
+
+def test_finishing_a_task_ends_its_deferral(service: BrainService, owner: Agent):
+    service.create_task(owner, "renew", "Renew", defer_until="2026-12-08")
+
+    done = service.update_task(owner, "renew", status="dropped", note="Not needed.")
+
+    assert done["task"]["defer_until"] is None
+    assert "defer_until: 2026-12-08 → none" in done["entry"]

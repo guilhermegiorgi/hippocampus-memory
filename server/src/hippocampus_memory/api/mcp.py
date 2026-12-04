@@ -634,6 +634,7 @@ def build_mcp(
         due: str | None = None,
         persona: str | None = None,
         scope: str | None = None,
+        defer_until: str | None = None,
     ) -> dict[str, Any]:
         """Create a task. Every role may create one. The task starts as "open".
 
@@ -656,6 +657,8 @@ def build_mcp(
             scope: The project the task belongs to, as a path, which wins over everything
                 else. Left out, the task takes the `repos` of its workstream, and only when
                 the workstream declares none does it fall back to the project of your session.
+            defer_until: Set the task aside until this day, as YYYY-MM-DD: today or later.
+                The task stays open, but is not waiting on anyone until then.
 
         Returns:
             The task as written and the git commit, if any.
@@ -673,6 +676,7 @@ def build_mcp(
                 persona=identity.persona_for(persona),
                 scope=scope,
                 session_scope=identity.scope(),
+                defer_until=defer_until,
             )
         )
 
@@ -685,9 +689,10 @@ def build_mcp(
         note: str | None = None,
         persona: str | None = None,
         scope: str | None = None,
+        defer_until: str | None = None,
     ) -> dict[str, Any]:
-        """Change the status, assignee, due date, persona or project of a task, or add a
-        note to it.
+        """Change the status, assignee, due date, deferral, persona or project of a task,
+        or add a note to it.
 
         Only the agent holding the task, the owner and the curator may change it. Taking a
         task that nobody holds only needs status "doing". Mark a task "blocked", "done" or
@@ -710,6 +715,8 @@ def build_mcp(
                 again. Only whoever may change the task may change this; say it on purpose,
                 because a task sent to another project leaves the list of the session
                 working on it.
+            defer_until: Set the task aside until this day, as YYYY-MM-DD: today or later.
+                An empty text removes it. Finishing the task removes it too.
 
         Returns:
             The task as written, the dated entry added to it and the git commit, if any.
@@ -724,6 +731,7 @@ def build_mcp(
                 note,
                 persona=persona,
                 scope=scope,
+                defer_until=defer_until,
             )
         )
 

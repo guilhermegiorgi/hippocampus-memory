@@ -205,7 +205,17 @@ class TaskSummary(BaseModel):
         " takes the repos of its workstream.",
     )
     due: str | None = Field(default=None, description="Due date, YYYY-MM-DD.")
+    defer_until: str | None = Field(
+        default=None,
+        description="The day the task comes back into view, YYYY-MM-DD. Until then it is open"
+        " but set aside. Removed when the task is finished.",
+    )
     opened: str | None = Field(default=None, description="Creation date, YYYY-MM-DD.")
+    opened_at: str | None = Field(
+        default=None,
+        description="Creation moment, 'YYYY-MM-DD HH:MM'. Absent on tasks created before it was"
+        " recorded: use opened then.",
+    )
     closed: str | None = Field(default=None, description="When the task was finished, if it was.")
     updated: str | None = Field(default=None, description="Last change, 'YYYY-MM-DD HH:MM'.")
 
@@ -377,6 +387,10 @@ class TaskCreateRequest(_Model):
         " one line, declared by the agent and not checked.",
     )
     due: str | None = Field(default=None, description="Due date, YYYY-MM-DD.")
+    defer_until: str | None = Field(
+        default=None,
+        description="Set the task aside until this day, YYYY-MM-DD: today or later.",
+    )
     scope: str | None = Field(
         default=None,
         description="The project the task belongs to, as a path, which wins over everything"
@@ -401,6 +415,11 @@ class TaskUpdateRequest(_Model):
     )
     due: str | None = Field(
         default=None, description="Due date, YYYY-MM-DD. An empty text removes it."
+    )
+    defer_until: str | None = Field(
+        default=None,
+        description="Set the task aside until this day, YYYY-MM-DD: today or later. An empty"
+        " text removes it. Finishing the task removes it too.",
     )
     note: str | None = Field(
         default=None,
