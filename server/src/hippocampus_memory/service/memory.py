@@ -401,12 +401,7 @@ class MemoryOperations(TaskOperations):
                 agent=agent,
                 existing=existing,
                 message=f"write_note: {note_id}",
-                change={
-                    "kind": "note",
-                    "changed_id": note_id,
-                    "title": f"{'replaced' if existing else 'wrote'} the {note_type} {note_id}",
-                    "persona": fields.get("persona"),
-                },
+                change=self._note_change(note_id, note_type, fields, existing),
             )
             return {"note": result["note"].to_dict(), "commit": result["commit"]}
 

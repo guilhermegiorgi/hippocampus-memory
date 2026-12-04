@@ -379,13 +379,54 @@ class ServiceCore:
                 "task": note.id,
                 "scopes": self.scopes_of_task(note),
                 "persona": field_of(note, "persona"),
+                "workstream": field_of(note, "workstream"),
             }
+        if note.type == "workstream":
+            return {
+                "kind": "entry",
+                "changed_id": note.id,
+                "title": text,
+                "scopes": read_scopes(note.frontmatter.get("repos")),
+                "persona": field_of(note, "persona"),
+                "workstream": note.id,
+            }
+        owner = field_of(note, "workstream")
         return {
             "kind": "entry",
             "changed_id": note.id,
             "title": text,
-            "scopes": read_scopes(note.frontmatter.get("repos")),
+            "scopes": self.repos_of_workstream(owner),
             "persona": field_of(note, "persona"),
+            "workstream": owner,
+        }
+
+    def _note_change(
+        self,
+        note_id: str,
+        note_type: str,
+        fields: Mapping[str, Any],
+        existing: Note | None,
+    ) -> dict[str, Any]:
+        """Describe, for the feed, a whole note written or replaced.
+
+        A workstream is its own workstream and names its projects in ``repos``.
+        Any other note belongs to the workstream it declares, if it declares
+        one, and takes that workstream's projects. A note that declares none,
+        such as a person or a fact, is routed by nothing and says so.
+        """
+        if note_type == "workstream":
+            owner: str | None = note_id
+            scopes = read_scopes(fields.get("repos"))
+        else:
+            owner = str(fields.get("workstream") or "").strip() or None
+            scopes = read_scopes(fields.get("scope")) or self.repos_of_workstream(owner)
+        return {
+            "kind": "note",
+            "changed_id": note_id,
+            "title": f"{'replaced' if existing else 'wrote'} the {note_type} {note_id}",
+            "scopes": scopes,
+            "persona": fields.get("persona"),
+            "workstream": owner,
         }
 
     def _record_change(
@@ -399,6 +440,7 @@ class ServiceCore:
         task: str | None = None,
         scopes: Sequence[str] = (),
         persona: str | None = None,
+        workstream: str | None = None,
     ) -> None:
         """Put one accepted write on the feed of changes.
 
@@ -421,6 +463,7 @@ class ServiceCore:
                 task=task,
                 scopes=list(scopes),
                 persona=persona,
+                workstream=workstream,
             )
         )
 
