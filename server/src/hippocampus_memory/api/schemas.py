@@ -741,6 +741,40 @@ class ContextResponse(_Model):
     )
 
 
+class ProjectContextSource(NoteSummary):
+    summary: str
+
+
+class ProjectContextState(BaseModel):
+    date: str
+    text: str
+
+
+class ProjectContextWorkstream(NoteSummary):
+    status: str
+    state: ProjectContextState | None
+
+
+class ProjectContextTask(NoteSummary):
+    status: str
+    assignee: str | None
+    workstream: str | None
+    due: str | None
+    defer_until: str | None
+
+
+class ProjectContextDecision(ProjectContextSource):
+    contradicts: list[str]
+
+
+class ProjectContextResponse(BaseModel):
+    project: ProjectContextSource
+    workstreams: list[ProjectContextWorkstream]
+    open_tasks: list[ProjectContextTask]
+    decisions: list[ProjectContextDecision]
+    truncated: bool
+
+
 class ErrorBody(BaseModel):
     """The body of an error."""
 

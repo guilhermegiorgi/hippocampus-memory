@@ -136,6 +136,11 @@ Se o cliente listar o servidor mas falhar ao conectar, confirme o
 uma nova sessão pelo terminal que carregou a variável. Resposta `401`
 indica que a credencial está ausente ou incorreta.
 
+Se a sua base já tem uma nota de projeto ou frente, tente **“Onde paramos
+neste projeto? Use o Hippocampus e cite as notas.”** A consulta mostra o
+estado recente das frentes, as tarefas em aberto e as decisões, com
+referências às notas de origem.
+
 ## 3. Leve a mesma memória para um servidor
 
 Quando quiser acessar a memória com o PC desligado ou a partir de outros

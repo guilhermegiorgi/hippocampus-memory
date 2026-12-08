@@ -28,6 +28,7 @@ from ..backup import BackupSync, no_backup
 from ..domain.errors import BadRequestError, HippocampusError, PermissionDeniedError
 from ..domain.identity import Role
 from ..service import BrainService
+from ..service.project_context import DEFAULT_PROJECT_CONTEXT_LIMIT
 from .identity import RequestIdentity
 
 #: Marks tools that change nothing in the base.
@@ -44,6 +45,7 @@ _IDEMPOTENT = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint"
 
 INSTRUCTIONS = """\
 This server gives access to a Markdown knowledge base: the long-term memory of its owner.
+For a project status question, use `get_project_context` for a short answer with note sources.
 Work in a loop:
 1. Orient. Call `get_context` first, with the task when there is one. It returns the `rules` of
    the base, the tasks assigned to you and the workstream for the task. Follow the `rules`.
@@ -127,6 +129,22 @@ def build_mcp(
                 task, include_guide, identity.current(), scope=identity.scope()
             )
         )
+
+    @mcp.tool(annotations=_READ_ONLY)
+    def get_project_context(
+        project_id: str, limit: int = DEFAULT_PROJECT_CONTEXT_LIMIT
+    ) -> dict[str, Any]:
+        """Get a compact snapshot for resuming work on a project or workstream.
+
+        Args:
+            project_id: Exact note id of the project or workstream. If uncertain, use find_notes.
+            limit: Maximum items returned per list, from 1 to 10.
+
+        Returns:
+            Sources for the latest recorded workstream states, unfinished tasks
+            and decisions that have no recorded replacement.
+        """
+        return perform(lambda: service.get_project_context(project_id, limit))
 
     @mcp.tool(annotations=_READ_ONLY)
     def find_notes(

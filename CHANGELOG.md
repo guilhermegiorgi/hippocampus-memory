@@ -4,6 +4,13 @@
 
 ### Added
 
+- Bilingual first-use guide and a copyable personal memory starter.
+- Compact project context over MCP and REST, with task and decision sources.
+
+## 0.1.0
+
+### Added
+
 - Apache 2.0 license, contribution guide, and security policy.
 - English quickstart, fictional example base, authenticated MCP handoff demo,
   and a walkthrough for interoperable clients.

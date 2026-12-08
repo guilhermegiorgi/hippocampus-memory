@@ -21,6 +21,10 @@ Writing to the base (:mod:`~hippocampus_memory.service.memory`)
 - :meth:`BrainService.write_note` — create or replace a whole note.
 - :meth:`BrainService.set_handoff` — write the session handoff.
 
+Project context (:mod:`~hippocampus_memory.service.project_context`)
+
+- :meth:`BrainService.get_project_context` — resume work with a bounded project snapshot.
+
 The graph of links (:mod:`~hippocampus_memory.service.graph`)
 
 - :meth:`BrainService.get_graph` — the notes and links of the base, or around one note.
@@ -74,6 +78,7 @@ from .changes import ChangesOperations
 from .documents import DocumentOperations
 from .graph import GraphOperations
 from .presence import PresenceOperations
+from .project_context import ProjectContextOperations
 from .recorder import RecorderOperations
 
 __all__ = ["BrainService"]
@@ -82,6 +87,7 @@ __all__ = ["BrainService"]
 class BrainService(
     AgentOperations,
     GraphOperations,
+    ProjectContextOperations,
     DocumentOperations,
     RecorderOperations,
     PresenceOperations,

@@ -26,6 +26,7 @@ TOOLS = [
     "get_graph",
     "get_links",
     "get_presence",
+    "get_project_context",
     "get_replay",
     "get_timeline",
     "graph_metrics",
@@ -329,3 +330,20 @@ async def test_the_mcp_tools_take_the_persona_the_connection_declared(mcp_client
     assert json.loads(written.content[0].text)["note"]["frontmatter"]["persona"] == ("architecture")
     assert json.loads(created.content[0].text)["task"]["persona"] == "architecture"
     assert json.loads(named.content[0].text)["task"]["persona"] == "infrastructure"
+
+async def test_mcp_can_read_compact_project_context(mcp_client, owner):
+    with acting_as(owner):
+        await mcp_client.call_tool(
+            "write_note",
+            {
+                "note_id": "dispatch",
+                "note_type": "project",
+                "body": "# Dispatch\n\nTrack freight.",
+            },
+        )
+        response = await mcp_client.call_tool("get_project_context", {"project_id": "dispatch"})
+    result = payload(response)
+    assert result["project"]["id"] == "dispatch"
+    assert result["open_tasks"] == []
+    tools = {tool.name: tool for tool in await mcp_client.list_tools()}
+    assert tools["get_project_context"].annotations.read_only_hint is True

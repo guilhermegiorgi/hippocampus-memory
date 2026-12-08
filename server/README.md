@@ -139,6 +139,27 @@ and use what comes back; the redirect address to register is the one that produc
 The consent page is hosted by the service, so serve it over https and only approve a
 connection you started.
 
+## Resume work on a project
+
+In your MCP client, ask **“Where did we leave off on this project? Use Hippocampus
+and cite the notes.”** Use `find_notes` to find the project id if you only know
+its name. Then call `get_project_context` with that id. A workstream id also
+works when you want to focus on one stream of work.
+
+For the example base, use `project_id: "dispatch-console"`. The response links to
+the project and its directly linked workstreams, shows their latest dated
+`State` excerpts, and lists unfinished tasks from those workstreams, their
+repository scopes, and direct task links. A task with an explicit scope is
+routed by that scope when the project has repository paths. The decision list
+uses links from the project and workstreams and follows recorded
+`supersedes` references to current decisions. Declared contradictions remain
+visible for review.
+
+The default is five rows per list, configurable from one to ten. If
+`truncated` is true, inspect the sources for more detail. This operation
+reads existing records without generating a summary with a model. Use
+`get_context` when you need the base rules or the session handoff.
+
 ## The loop an agent follows
 
 The context operation sends every agent the same short rules, written as a loop,
@@ -443,6 +464,7 @@ The operations are the same over REST and over MCP.
 | To do this | REST | MCP tool | Who may |
 |---|---|---|---|
 | Get what to read first | `GET /v1/context?task=` | `get_context` | everyone |
+| Resume a project or workstream | `GET /v1/projects/{project_id}/context?limit=5` | `get_project_context` | everyone |
 | Search by words | `GET /v1/notes/search?q=&persona=` | `find_notes` | everyone |
 | Read a note | `GET /v1/notes/{id}` | `read_note` | everyone |
 | Follow links in both directions | `GET /v1/notes/{id}/links` | `get_links` | everyone |

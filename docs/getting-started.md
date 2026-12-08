@@ -134,6 +134,11 @@ confirm that the MCP URL ends in `/mcp`, and launch a new session from
 the terminal that loaded the variable. A `401` response indicates a
 missing or invalid credential.
 
+If your base contains a project or workstream note, try **“Where did we
+leave off on this project? Use Hippocampus and cite the notes.”** The
+project context lists recent workstream states, unfinished tasks and
+decisions, with links to the original notes.
+
 ## 3. Move the same memory to a server
 
 When you want access from other devices or while your computer is off,
