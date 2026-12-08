@@ -150,8 +150,11 @@ For the example base, use `project_id: "dispatch-console"`. The response links t
 the project and its directly linked workstreams, shows their latest dated
 `State` excerpts, and lists unfinished tasks from those workstreams, their
 repository scopes, and direct task links. A task with an explicit scope is
-routed by that scope when the project has repository paths. The decision list
-uses links from the project and workstreams and follows recorded
+routed by that scope when the project has repository paths. With no paths,
+a project lookup requires a direct task link to include explicitly scoped
+work. Looking up a workstream directly still includes its tasks when there
+are no repository paths. The decision list uses links from the project and
+workstreams and follows recorded
 `supersedes` references to current decisions. Declared contradictions remain
 visible for review.
 
