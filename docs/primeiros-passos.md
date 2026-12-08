@@ -1,5 +1,7 @@
 # Sua primeira memória no Hippocampus
 
+[Read in English](getting-started.md)
+
 Você pode começar no próprio PC com o Codex CLI ou o Claude Code que já
 usa. A memória fica em uma pasta sua. Para guardar e recuperar a primeira
 nota, basta abrir o agente nessa pasta.

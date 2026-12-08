@@ -107,7 +107,7 @@ that launches Codex, then register the server once:
 $ codex mcp add hippocampus-local --url http://127.0.0.1:8000/mcp --bearer-token-env-var HIPPOCAMPUS_LOCAL_TOKEN
 ```
 
-Open `/mcp` in Codex to check the connection. The [beginner guide](../docs/primeiros-passos.md)
+Open `/mcp` in Codex to check the connection. The [beginner guide](../docs/getting-started.md)
 shows how to create a personal base and load the token from its local
 agent configuration.
 
