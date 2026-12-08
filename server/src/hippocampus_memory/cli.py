@@ -162,13 +162,15 @@ def _lint(args: argparse.Namespace) -> int:
     for issue in report["issues"]:
         place = issue.get("path", "?")
         line = f":{issue['line']}" if issue.get("line") is not None else ""
-        print(f"{place}{line}  {issue['code']}  {issue['message']}")
+        level = f"  {issue['severity']}" if issue.get("severity") else ""
+        print(f"{place}{line}  {issue['code']}{level}  {issue['message']}")
     summary = ", ".join(f"{code}: {total}" for code, total in sorted(report["summary"].items()))
     print(
         f"{report['notes_checked']} notes checked."
         + (f" Problems: {summary}." if summary else " No problems found.")
     )
-    return 1 if report["issues"] else 0
+    # A warning is reported but does not fail the check.
+    return 1 if any(not issue.get("severity") for issue in report["issues"]) else 0
 
 
 def _reindex(args: argparse.Namespace) -> int:

@@ -51,27 +51,29 @@ class GraphOperations(MemoryOperations):
         note_id: str | None = None,
         depth: int = 2,
         types: list[str] | None = None,
+        exclude_types: list[str] | None = None,
     ) -> dict[str, Any]:
         """Return the notes and the links between them.
 
         Without ``note_id`` the answer is the whole base. With it, the answer
         is the neighbourhood of that note: the notes within ``depth`` links,
         following links in both directions, each with its ``distance``.
-        ``types`` keeps only notes of those types. Every node carries how many
+        ``types`` keeps only notes of those types, and ``exclude_types`` leaves
+        out the notes of those types. Every node carries how many
         links enter and leave it within the answer.
         """
         if depth < 1 or depth > MAX_DEPTH:
             raise BadRequestError(f"depth must be between 1 and {MAX_DEPTH}")
         with self._lock:
             self._sync()
-            for note_type in types or ():
+            for note_type in (*(types or ()), *(exclude_types or ())):
                 self._check_type(note_type)
             graph = self._graph()
             reach = None
             if note_id is not None:
                 self._load(note_id)  # a clear 404 when the note does not exist
                 reach = graph.reach(note_id, depth)
-            answer = graph.to_dict(reach, types)
+            answer = graph.to_dict(reach, types, exclude_types)
             if note_id is not None:
                 answer["center"] = note_id
                 answer["depth"] = depth

@@ -126,8 +126,13 @@ class Graph:
         self,
         ids: Mapping[str, int] | None = None,
         note_types: Sequence[str] | None = None,
+        exclude_types: Sequence[str] | None = None,
     ) -> dict[str, Any]:
         """Return nodes and edges, restricted to ``ids`` and to ``note_types`` when given.
+
+        ``exclude_types`` leaves out the notes of those types, and the links to
+        and from them, and the groups are counted without them, so that a count
+        of orphans can ignore the daily notes.
 
         ``ids`` maps each kept note to its distance from the center of a
         subgraph. Every node carries its degrees within the answer, so that a
@@ -139,6 +144,7 @@ class Graph:
             for note_id in self.notes
             if (ids is None or note_id in ids)
             and (not note_types or self.notes[note_id].type in note_types)
+            and not (exclude_types and self.notes[note_id].type in exclude_types)
         ]
         kept = set(keep)
         edges = [
@@ -149,8 +155,15 @@ class Graph:
         ]
         indegree: Counter[str] = Counter(edge["target"] for edge in edges)
         outdegree: Counter[str] = Counter(edge["source"] for edge in edges)
+        # Without the excluded notes the groups are those of what is left, so that
+        # a note linked only to daily notes counts as an orphan.
+        grouped = (
+            Graph(note for note in self.notes.values() if note.type not in exclude_types)
+            if exclude_types
+            else self
+        )
         group_of: dict[str, int] = {}
-        for number, group in enumerate(self.components()):
+        for number, group in enumerate(grouped.components()):
             for note_id in group:
                 group_of[note_id] = number
         nodes: list[dict[str, Any]] = []

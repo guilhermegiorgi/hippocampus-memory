@@ -262,3 +262,38 @@ async def test_the_mcp_tools_return_the_graph(service, owner):
 
     assert {n["id"] for n in graph.data["nodes"]} == {"acme", "renewal"}
     assert metrics.data["hubs"][0]["id"] == "acme"
+
+
+def test_the_service_leaves_out_excluded_types(populated):
+    answer = populated.get_graph(exclude_types=["workstream"])
+
+    ids = {n["id"] for n in answer["nodes"]}
+    assert "renewal" not in ids
+    assert {"acme", "lonely"} <= ids
+    assert answer["edges"] == []
+
+
+def test_the_service_refuses_an_unknown_excluded_type(populated):
+    with pytest.raises(BadRequestError):
+        populated.get_graph(exclude_types=["nope"])
+
+
+async def test_rest_excludes_types_separated_by_commas(client):
+    await client.put("/v1/notes/acme", json={"type": "org", "body": "# Acme\n\nA client."})
+    renewal = await client.put(
+        "/v1/notes/renewal",
+        json={
+            "type": "workstream",
+            "body": "# Keep Acme in 2027\n\nWith [[acme]].",
+            "fields": {"status": "active"},
+        },
+    )
+
+    answer = await client.get("/v1/graph", params={"exclude_type": "workstream,fact"})
+
+    assert renewal.status_code == 200
+    assert [w["code"] for w in renewal.json()["warnings"]] == ["workstream-title"]
+    assert answer.status_code == 200
+    assert "renewal" not in {n["id"] for n in answer.json()["nodes"]}
+    bad = await client.get("/v1/graph", params={"exclude_type": "nope"})
+    assert bad.status_code == 400

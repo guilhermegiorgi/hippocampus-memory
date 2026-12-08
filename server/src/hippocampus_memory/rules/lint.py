@@ -16,6 +16,7 @@ from ..domain.timeutil import is_date, parse_month
 from ..storage.base import BrainBase
 from ..storage.search import SearchIndex
 from .secrets import find_secrets
+from .titles import DEFAULT_EXCEPTIONS, exceptions_from, title_issues
 from .validation import Issue, secret_issues
 
 #: Label that opens a dated state block in a workstream.
@@ -24,8 +25,17 @@ TASK_TRIAGE_DAYS = 7
 TASK_TRIAGE_BODY_BYTES = 1024
 
 
-def lint_note(note: Note, base: BrainBase, known_ids: frozenset[str]) -> list[Issue]:
-    """Return every problem the rules find in one note."""
+def lint_note(
+    note: Note,
+    base: BrainBase,
+    known_ids: frozenset[str],
+    title_exceptions: tuple[str, ...] = DEFAULT_EXCEPTIONS,
+) -> list[Issue]:
+    """Return every problem the rules find in one note.
+
+    ``title_exceptions`` are the names a workstream title may carry as they are,
+    as :func:`~.titles.exceptions_from` reads them from the index.
+    """
     path = note.relative_path
     issues: list[Issue] = []
     for problem in note.problems:
@@ -103,6 +113,8 @@ def lint_note(note: Note, base: BrainBase, known_ids: frozenset[str]) -> list[Is
                     path,
                 )
             )
+        if note.type == "workstream":
+            issues += title_issues(note.title, path, title_exceptions)
         if note.size_bytes > spec.max_bytes:
             issues.append(
                 Issue(
@@ -198,9 +210,11 @@ def lint_base(
     """
     index.refresh(base)
     known_ids = index.known_ids()
+    index_note = base.load("index.md") if base.index_file.is_file() else None
+    exceptions = exceptions_from(index_note.frontmatter if index_note else None)
     issues: list[Issue] = []
     for meta in index.all():
-        issues += lint_note(base.load(meta.relative_path), base, known_ids)
+        issues += lint_note(base.load(meta.relative_path), base, known_ids, exceptions)
     issues += _open_tasks_of_closed_workstreams(base, index)
     issues += _old_large_finished_tasks(base, index, today or dt.date.today())
     for note_id, paths in sorted(index.duplicates().items()):

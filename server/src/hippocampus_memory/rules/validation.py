@@ -42,13 +42,16 @@ class Issue:
     """One problem found in content or in a base.
 
     ``code`` is stable and machine-readable, ``message`` explains it to the
-    agent, and ``line`` and ``path`` locate it when they apply.
+    agent, and ``line`` and ``path`` locate it when they apply. ``severity`` is
+    ``"warning"`` for a problem that is reported but never blocks a write; it is
+    left out for the others.
     """
 
     code: str
     message: str
     line: int | None = None
     path: str = ""
+    severity: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return the issue as the JSON payload used by both adapters."""
@@ -57,6 +60,8 @@ class Issue:
             payload["line"] = self.line
         if self.path:
             payload["path"] = self.path
+        if self.severity:
+            payload["severity"] = self.severity
         return payload
 
 

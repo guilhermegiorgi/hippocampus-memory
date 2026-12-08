@@ -196,6 +196,7 @@ def build_mcp(
         note_id: str | None = None,
         depth: int = 2,
         types: list[str] | None = None,
+        exclude_types: list[str] | None = None,
     ) -> dict[str, Any]:
         """Return the notes of the base and the links between them, as nodes and edges.
 
@@ -203,12 +204,14 @@ def build_mcp(
             note_id: Return only the neighbourhood of this note. Omit it for the whole base.
             depth: How many links away from `note_id`, from 1 to 6. Links count in both directions.
             types: Keep only notes of these types.
+            exclude_types: Leave out the notes of these types, such as
+                ["timeline-daily", "task"] to count orphans without the daily notes.
 
         Returns:
             `nodes`, each with id, type, title, path, folder, links_in, links_out and its
             connected `group`, and `edges`, each with `source` and `target`.
         """
-        return perform(lambda: service.get_graph(note_id, depth, types))
+        return perform(lambda: service.get_graph(note_id, depth, types, exclude_types))
 
     @mcp.tool(annotations=_READ_ONLY)
     def graph_metrics(top: int = 15) -> dict[str, Any]:
@@ -305,7 +308,9 @@ def build_mcp(
                 `find_notes`.
 
         Returns:
-            The note as written and the git commit, if any.
+            The note as written, the git commit, if any, and `warnings`: problems that did
+            not block the write, such as a workstream title that breaks the title convention
+            (code "workstream-title"). Fix the title and write the note again.
         """
         return perform(
             lambda: service.write_note(
