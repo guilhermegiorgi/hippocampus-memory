@@ -301,6 +301,60 @@ def test_the_linter_reports_a_task_that_disagrees_with_its_state(
     assert any("workstream [[renewal]] is completed" in message for message in messages)
 
 
+def test_the_linter_warns_about_an_old_large_finished_task(
+    service: BrainService, base_root: Path
+):
+    body = "# Old task\n\n" + ("Operational log. " * 80)
+    tasks_dir = base_root / "workstreams" / "tasks"
+    tasks_dir.mkdir(parents=True)
+    (tasks_dir / "old-task.md").write_text(
+        "---\n"
+        "id: old-task\n"
+        "type: task\n"
+        "status: done\n"
+        "aliases: []\n"
+        "author: guilherme\n"
+        "closed: 2026-11-20\n"
+        "---\n"
+        + body,
+        encoding="utf-8",
+    )
+
+    issues = service.lint()["issues"]
+
+    assert any(
+        issue["code"] == "task-triage"
+        and issue["path"] == "workstreams/tasks/old-task.md"
+        for issue in issues
+    )
+
+
+def test_the_linter_keeps_recent_or_short_finished_tasks_out_of_triage(
+    service: BrainService, base_root: Path
+):
+    tasks_dir = base_root / "workstreams" / "tasks"
+    tasks_dir.mkdir(parents=True)
+    large_body = "# Recent task\n\n" + ("Recent log. " * 100)
+    for task_id, closed, body in (
+        ("recent-task", "2026-11-28", large_body),
+        ("short-task", "2026-11-20", "# Short task\n\nDone."),
+    ):
+        (tasks_dir / f"{task_id}.md").write_text(
+            "---\n"
+            f"id: {task_id}\n"
+            "type: task\n"
+            "status: done\n"
+            "aliases: []\n"
+            "author: guilherme\n"
+            f"closed: {closed}\n"
+            "---\n"
+            + body,
+            encoding="utf-8",
+        )
+
+    assert not any(issue["code"] == "task-triage" for issue in service.lint()["issues"])
+
+
 # -- Over REST ---------------------------------------------------------------
 
 

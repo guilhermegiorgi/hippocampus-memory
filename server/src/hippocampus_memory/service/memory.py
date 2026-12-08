@@ -218,7 +218,7 @@ class MemoryOperations(TaskOperations):
     def lint(self) -> dict[str, Any]:
         """Check every note of the base against the rules and summarize the result."""
         with self._lock:
-            return lint_base(self.base, self.index)
+            return lint_base(self.base, self.index, today=self._now().date())
 
     def stats(self) -> dict[str, Any]:
         """Return how many notes the base holds, in total and by type."""

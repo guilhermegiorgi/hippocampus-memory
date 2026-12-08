@@ -7,6 +7,7 @@ never changes a file. Deciding what to do about them belongs to the curator.
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any
 
 from ..domain.layout import FINISHED_STATUSES, UNFINISHED_STATUSES
@@ -19,6 +20,8 @@ from .validation import Issue, secret_issues
 
 #: Label that opens a dated state block in a workstream.
 STATE_LABEL = "**State ("
+TASK_TRIAGE_DAYS = 7
+TASK_TRIAGE_BODY_BYTES = 1024
 
 
 def lint_note(note: Note, base: BrainBase, known_ids: frozenset[str]) -> list[Issue]:
@@ -160,7 +163,34 @@ def _open_tasks_of_closed_workstreams(base: BrainBase, index: SearchIndex) -> li
     return issues
 
 
-def lint_base(base: BrainBase, index: SearchIndex) -> dict[str, Any]:
+def _old_large_finished_tasks(
+    base: BrainBase, index: SearchIndex, today: dt.date
+) -> list[Issue]:
+    """Warn about closed tasks whose operational history should be reviewed."""
+    issues: list[Issue] = []
+    for meta in index.with_field("task", "status", ["done"]):
+        note = base.load(meta.relative_path)
+        closed = str(note.frontmatter.get("closed") or "").strip()
+        if not closed or not is_date(closed):
+            continue
+        age = (today - dt.date.fromisoformat(closed)).days
+        body_bytes = len(note.body.encode("utf-8"))
+        if age > TASK_TRIAGE_DAYS and body_bytes > TASK_TRIAGE_BODY_BYTES:
+            issues.append(
+                Issue(
+                    "task-triage",
+                    f"the task has been done for {age} days and its body has {body_bytes} bytes;"
+                    " review it for triage while preserving its delivery reference",
+                    None,
+                    meta.relative_path,
+                )
+            )
+    return issues
+
+
+def lint_base(
+    base: BrainBase, index: SearchIndex, *, today: dt.date | None = None
+) -> dict[str, Any]:
     """Check every note of a base and summarize the result.
 
     Returns the issues in path order and, for each issue code, how many times it
@@ -172,6 +202,7 @@ def lint_base(base: BrainBase, index: SearchIndex) -> dict[str, Any]:
     for meta in index.all():
         issues += lint_note(base.load(meta.relative_path), base, known_ids)
     issues += _open_tasks_of_closed_workstreams(base, index)
+    issues += _old_large_finished_tasks(base, index, today or dt.date.today())
     for note_id, paths in sorted(index.duplicates().items()):
         for path in paths:
             issues.append(
