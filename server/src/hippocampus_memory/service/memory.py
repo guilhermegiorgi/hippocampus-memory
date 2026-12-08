@@ -20,6 +20,7 @@ from ..rules.digest import RULES_DIGEST
 from ..rules.lint import lint_base
 from ..rules.scope import normalize_scope
 from ..rules.tasks import assignee_of
+from ..rules.titles import exceptions_from, title_issues
 from ..rules.validation import validate_note, validate_text
 from .base import DAY_TARGETS, _parse_day
 from .tasks import TaskOperations
@@ -403,7 +404,25 @@ class MemoryOperations(TaskOperations):
                 message=f"write_note: {note_id}",
                 change=self._note_change(note_id, note_type, fields, existing),
             )
-            return {"note": result["note"].to_dict(), "commit": result["commit"]}
+            written = result["note"]
+            warnings = (
+                title_issues(written.title, written.relative_path, self._title_exceptions())
+                if note_type == "workstream"
+                else []
+            )
+            return {
+                "note": written.to_dict(),
+                "commit": result["commit"],
+                "warnings": [issue.to_dict() for issue in warnings],
+            }
+
+    def _title_exceptions(self) -> tuple[str, ...]:
+        """Return the names a workstream title may carry, with those the index adds.
+
+        Call inside the lock.
+        """
+        index_note = self.base.load("index.md") if self.base.index_file.is_file() else None
+        return exceptions_from(index_note.frontmatter if index_note else None)
 
     def set_handoff(self, agent: Agent, content: str) -> dict[str, Any]:
         """Write the session handoff.

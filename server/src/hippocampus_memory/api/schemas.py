@@ -283,6 +283,9 @@ class IssueOut(BaseModel):
     message: str
     line: int | None = None
     path: str | None = None
+    severity: str | None = Field(
+        default=None, description='"warning" for a problem that never blocks a write.'
+    )
 
 
 class LintResponse(BaseModel):
@@ -298,6 +301,11 @@ class WriteNoteResponse(_Model):
 
     note: dict[str, Any]
     commit: str | None = Field(default=None, description="Identifier of the git commit, if any.")
+    warnings: list[IssueOut] = Field(
+        default_factory=list,
+        description="Problems that did not block the write, such as a workstream title"
+        " that breaks the title convention.",
+    )
 
 
 class EntryResponse(_Model):

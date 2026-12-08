@@ -249,11 +249,24 @@ def register_routes(
         note_type: Annotated[
             list[str] | None, Query(alias="type", description="Keep only notes of these types.")
         ] = None,
+        exclude_type: Annotated[
+            list[str] | None,
+            Query(
+                description="Leave out the notes of these types, repeated or separated by"
+                " commas, such as timeline-daily,task."
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """Return nodes and directed edges. Without ``note`` the answer is the whole base. With
         it, the answer is the notes within ``depth`` links of that note, in both directions.
         Only links to notes that exist become edges."""
-        return service.get_graph(note, depth, note_type)
+        excluded = [
+            item.strip()
+            for value in exclude_type or ()
+            for item in value.split(",")
+            if item.strip()
+        ]
+        return service.get_graph(note, depth, note_type, excluded or None)
 
     @router.get(
         "/graph/metrics",
