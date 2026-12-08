@@ -179,7 +179,7 @@ def _old_large_finished_tasks(
             issues.append(
                 Issue(
                     "task-triage",
-                    f"the task has been done for {age} days and its body has {body_bytes} bytes;"
+                    f"the task was closed on {closed} and its body has {body_bytes} bytes;"
                     " review it for triage while preserving its delivery reference",
                     None,
                     meta.relative_path,
