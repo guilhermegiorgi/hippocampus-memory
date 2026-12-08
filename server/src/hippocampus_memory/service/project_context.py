@@ -90,7 +90,7 @@ class ProjectContextOperations(MemoryOperations):
                 if stream.id != project.id:
                     decisions.update(self._project_links(stream, {"decision"}))
             current_decisions = self._current_project_decisions(decisions)
-            tasks = self._project_tasks(workstreams, related)
+            tasks = self._project_tasks(project, workstreams, related)
 
             return {
                 "project": {**_source(project), "summary": _definition(project)},
@@ -128,7 +128,7 @@ class ProjectContextOperations(MemoryOperations):
         return links
 
     def _project_tasks(
-        self, workstreams: Iterable[Note], linked: dict[str, Note]
+        self, project: Note, workstreams: Iterable[Note], linked: dict[str, Note]
     ) -> list[dict[str, Any]]:
         repos = {note.id: read_scopes(note.frontmatter.get("repos")) for note in workstreams}
         scopes = [scope for paths in repos.values() for scope in paths]
@@ -137,10 +137,12 @@ class ProjectContextOperations(MemoryOperations):
             task = linked.get(meta.id) or self.base.load(meta.relative_path)
             details = self._task_dict(task)
             scope = normalize_scope(details["scope"])
+            matches = details["workstream"] in repos or task.id in linked
             if scope and scopes:
                 matches = matches_any(scope, scopes)
-            else:
-                matches = details["workstream"] in repos or task.id in linked
+            elif scope and project.type == "project":
+                # Membership in a shared workstream cannot identify the task's project.
+                matches = task.id in linked
             if matches:
                 tasks.append(
                     {

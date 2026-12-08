@@ -55,6 +55,8 @@ def project_notes(base_root):
             **extra,
         )
 
+    return write
+
 
 def test_project_context_returns_sources_current_state_and_related_work(service, project_notes):
     context = service.get_project_context("dispatch")
@@ -90,3 +92,38 @@ async def test_project_context_rest_requires_a_token_and_looks_up_exact_id(clien
     missing = await client.get("/v1/projects/dispat/context")
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "not_found"
+
+
+def test_shared_workstream_without_repos_does_not_route_scoped_tasks_to_a_project(
+    service, project_notes
+):
+    write = project_notes
+    write("entities/projects/fieldwork.md", "project", "# Fieldwork\n\nPlan visits.")
+    write(
+        "workstreams/active/shared-work.md",
+        "workstream",
+        "# Shared work\n\nTrack [[fieldwork]] and [[dispatch]].",
+        status="active",
+    )
+    for task, scope, body in [
+        ("another-project-task", "/demo/synkos", "Only belongs to the other project."),
+        ("linked-fieldwork-task", "/demo/fieldwork", "For [[fieldwork]]."),
+        ("unscoped-task", None, "Work shared in this front."),
+    ]:
+        fields = {"scope": scope} if scope else {}
+        write(
+            f"workstreams/tasks/{task}.md",
+            "task",
+            f"# {task}\n\n{body}",
+            status="open",
+            workstream="shared-work",
+            **fields,
+        )
+
+    project = service.get_project_context("fieldwork")
+    assert {t["id"] for t in project["open_tasks"]} == {"linked-fieldwork-task", "unscoped-task"}
+
+    workstream = service.get_project_context("shared-work")
+    assert {t["id"] for t in workstream["open_tasks"]} == {
+        "another-project-task", "linked-fieldwork-task", "unscoped-task",
+    }

@@ -7,6 +7,11 @@
 - Bilingual first-use guide and a copyable personal memory starter.
 - Compact project context over MCP and REST, with task and decision sources.
 
+### Fixed
+
+- Keep scoped tasks out of a project summary when their only connection is
+  a shared workstream with no declared repository paths.
+
 ## 0.1.0
 
 ### Added
