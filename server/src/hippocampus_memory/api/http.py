@@ -44,6 +44,7 @@ from ..domain.errors import (
 )
 from ..domain.identity import Role
 from ..service import BrainService
+from ..service.project_context import DEFAULT_PROJECT_CONTEXT_LIMIT, MAX_PROJECT_CONTEXT_LIMIT
 from .graph_page import GRAPH_PAGE
 from .identity import RequestIdentity
 from .schemas import (
@@ -76,6 +77,7 @@ from .schemas import (
     PresenceResponse,
     ProcedureRecordRequest,
     ProcedureRecordResponse,
+    ProjectContextResponse,
     ReplayResponse,
     SearchResponse,
     TaskCreateRequest,
@@ -181,6 +183,21 @@ def register_routes(
         return service.get_context(
             task, include_guide, agent=identity.current(), scope=identity.scope()
         )
+
+    @router.get(
+        "/projects/{project_id}/context",
+        response_model=ProjectContextResponse,
+        summary="Get a compact snapshot for resuming work on a project.",
+    )
+    def get_project_context(
+        project_id: str,
+        limit: int = Query(
+            default=DEFAULT_PROJECT_CONTEXT_LIMIT, ge=1, le=MAX_PROJECT_CONTEXT_LIMIT
+        ),
+    ) -> dict[str, Any]:
+        """Look up a project or workstream by exact note id."""
+        identity.current()
+        return service.get_project_context(project_id, limit)
 
     @router.get(
         "/notes/search",
