@@ -11,7 +11,12 @@ from collections.abc import Collection, Mapping
 from typing import Any
 
 from ..domain.entries import parse_daily_entries
-from ..domain.errors import BadRequestError, InvalidContentError, PermissionDeniedError
+from ..domain.errors import (
+    BadRequestError,
+    ConflictError,
+    InvalidContentError,
+    PermissionDeniedError,
+)
 from ..domain.identity import Agent
 from ..domain.notes import Note, body_without_title, render_note
 from ..domain.timeutil import clock_time, timestamp, weekday
@@ -414,6 +419,62 @@ class MemoryOperations(TaskOperations):
                 "note": written.to_dict(),
                 "commit": result["commit"],
                 "warnings": [issue.to_dict() for issue in warnings],
+            }
+
+    def delete_note(self, agent: Agent, note_id: str, reason: str) -> dict[str, Any]:
+        """Delete a note, for the owner or for the curator at the owner's request.
+
+        Deleting is never the first way out (section 9 of the guide): a note
+        that stopped being true is superseded or closed instead. This is for a
+        note that should not be in the base at all, such as a test note.
+
+        ``reason`` says why, and goes in the commit and on the feed. A note that
+        other notes link to is refused, with the list of those notes, because
+        every link must resolve: fix them first. The index is never deleted.
+        The file stays in the git history; removing a credential from the
+        history is another operation.
+        """
+        reason = " ".join((reason or "").split())
+        if not reason:
+            raise BadRequestError("say why the note is deleted, in reason")
+        if not Permissions.may_delete_note(agent):
+            raise PermissionDeniedError(
+                f"a {agent.role.value} may not delete a note; only the owner decides that,"
+                " or the curator on the owner's behalf."
+            )
+        with self._lock:
+            self._sync()
+            note = self._load(note_id)
+            if note.type == "index":
+                raise BadRequestError(
+                    "the index is the base's own configuration and is never deleted"
+                )
+            incoming = sorted(
+                meta.id
+                for meta in self.index.with_text(note.id)
+                if meta.id != note.id and note.id in self.base.load(meta.relative_path).links()
+            )
+            if incoming:
+                raise ConflictError(
+                    f"{len(incoming)} note(s) link to {note.id!r}; remove or change those links"
+                    " first, so that every link still resolves",
+                    details=[{"id": item} for item in incoming],
+                )
+            change = self._note_change(note.id, note.type, note.frontmatter, None)
+            self.base.remove(note.relative_path)
+            self.index.remove(note.relative_path)
+            commit = self._commit([note.path], f"delete_note: {note.id} ({reason})", agent.id)
+            self._record_change(
+                agent=agent,
+                **{**change, "title": f"deleted the {note.type} {note.id}: {reason}"},
+            )
+            return {
+                "id": note.id,
+                "type": note.type,
+                "path": note.relative_path,
+                "deleted": True,
+                "reason": reason,
+                "commit": commit,
             }
 
     def _title_exceptions(self) -> tuple[str, ...]:

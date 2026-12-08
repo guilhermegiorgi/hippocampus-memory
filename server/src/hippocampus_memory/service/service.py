@@ -19,6 +19,7 @@ Writing to the base (:mod:`~hippocampus_memory.service.memory`)
 
 - :meth:`BrainService.append_entry` — add a dated entry to a note or to the day's log.
 - :meth:`BrainService.write_note` — create or replace a whole note.
+- :meth:`BrainService.delete_note` — delete a note, for the owner or the curator.
 - :meth:`BrainService.set_handoff` — write the session handoff.
 
 Project context (:mod:`~hippocampus_memory.service.project_context`)

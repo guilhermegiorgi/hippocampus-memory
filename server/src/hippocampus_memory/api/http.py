@@ -56,6 +56,7 @@ from .schemas import (
     BackupStatus,
     ChangesResponse,
     ContextResponse,
+    DeleteNoteResponse,
     DocumentForgottenResponse,
     DocumentIngestedResponse,
     DocumentIngestRequest,
@@ -335,6 +336,20 @@ def register_routes(
             payload.aliases,
             identity.fields_with_persona(payload.fields),
         )
+
+    @router.delete(
+        "/notes/{note_id}",
+        response_model=DeleteNoteResponse,
+        summary="Delete a note: the owner, or the curator at the owner's request.",
+    )
+    def delete_note(
+        note_id: str,
+        reason: str = Query(description="Why the note is deleted, and at whose request."),
+    ) -> dict[str, Any]:
+        """Delete a note that should not be in the base, such as a test note. A note other
+        notes link to is refused with 409 and their ids; the index is never deleted. The
+        file stays in the git history."""
+        return service.delete_note(identity.current(), note_id, reason)
 
     @router.put(
         "/handoff",
