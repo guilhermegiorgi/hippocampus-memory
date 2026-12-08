@@ -19,6 +19,7 @@ TOOLS = [
     "append_entry",
     "create_agent",
     "create_task",
+    "delete_note",
     "find_notes",
     "forget_document",
     "get_backup_status",

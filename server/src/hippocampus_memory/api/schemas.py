@@ -308,6 +308,17 @@ class WriteNoteResponse(_Model):
     )
 
 
+class DeleteNoteResponse(_Model):
+    """A note as it was deleted."""
+
+    id: str
+    type: str
+    path: str
+    deleted: bool
+    reason: str
+    commit: str | None = Field(default=None, description="Identifier of the git commit, if any.")
+
+
 class EntryResponse(_Model):
     """An entry as it was written."""
 

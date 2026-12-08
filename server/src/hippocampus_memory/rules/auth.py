@@ -198,6 +198,15 @@ class Permissions:
         return agent.role in (Role.OWNER, Role.CURATOR)
 
     @staticmethod
+    def may_delete_note(agent: Agent) -> bool:
+        """Only the owner and the curator may delete a note, as section 13 of the guide says.
+
+        The curator deletes at the owner's request; the service cannot check the
+        request, so the deletion carries a reason, kept in the commit and the feed.
+        """
+        return agent.role in (Role.OWNER, Role.CURATOR)
+
+    @staticmethod
     def may_close(agent: Agent) -> bool:
         """Only the owner and the curator may mark a workstream or a case as closed."""
         return agent.role in (Role.OWNER, Role.CURATOR)

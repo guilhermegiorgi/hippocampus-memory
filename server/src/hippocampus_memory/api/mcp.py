@@ -280,6 +280,26 @@ def build_mcp(
         return perform(lambda: service.append_entry(identity.current(), target, text, source, day))
 
     @mcp.tool(annotations=_DESTRUCTIVE)
+    def delete_note(note_id: str, reason: str) -> dict[str, Any]:
+        """Delete a note. Only the owner may, or the curator at the owner's request.
+
+        Deleting is never the first way out: a note that stopped being true is superseded
+        or closed instead. This is for a note that should not be in the base at all, such
+        as a test note. A note that other notes link to is refused, with their ids in the
+        error details: fix those links first. The index is never deleted. The file stays
+        in the git history.
+
+        Args:
+            note_id: The id of the note to delete.
+            reason: Why it is deleted, and at whose request. It goes in the commit and on
+                the feed of changes.
+
+        Returns:
+            The id, type and path of the deleted note, the reason and the git commit, if any.
+        """
+        return perform(lambda: service.delete_note(identity.current(), note_id, reason))
+
+    @mcp.tool(annotations=_DESTRUCTIVE)
     def write_note(
         note_id: str,
         note_type: str,
