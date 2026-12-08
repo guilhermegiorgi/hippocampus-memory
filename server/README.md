@@ -99,6 +99,18 @@ $ claude mcp add --transport http hippocampus http://127.0.0.1:8000/mcp \
     --header "Authorization: Bearer <token>"
 ```
 
+With Codex CLI, point the MCP configuration at an environment variable
+that holds your agent token. Set `HIPPOCAMPUS_LOCAL_TOKEN` in the terminal
+that launches Codex, then register the server once:
+
+```console
+$ codex mcp add hippocampus-local --url http://127.0.0.1:8000/mcp --bearer-token-env-var HIPPOCAMPUS_LOCAL_TOKEN
+```
+
+Open `/mcp` in Codex to check the connection. The [beginner guide](../docs/getting-started.md)
+shows how to create a personal base and load the token from its local
+agent configuration.
+
 The interactive documentation of the REST API is at `/docs`.
 
 ### Connecting a hosted MCP client (OAuth)

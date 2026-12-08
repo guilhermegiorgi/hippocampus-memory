@@ -7,9 +7,21 @@
 
 # Hippocampus Memory
 
+[Leia em português](README.pt-BR.md)
+
 [![CI](https://github.com/guilhermegiorgi/hippocampus-memory/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/guilhermegiorgi/hippocampus-memory/actions/workflows/ci.yml)
 
 Hippocampus gives AI agents a shared Markdown memory with sourced notes, task handoffs, and a Git audit trail.
+
+## Start with your own memory
+
+Copy the [starter folder](starter/) somewhere private. Open it in Codex CLI
+or Claude Code and ask the agent to save a preference in the folder. Open a
+new session in the same folder and ask it to retrieve the preference.
+
+The [beginner guide](docs/getting-started.md) walks through your first note,
+local MCP setup for both clients, and moving the same memory to a server
+when you need remote access. [Guia em português](docs/primeiros-passos.md).
 
 ## 5-minute quickstart
 
