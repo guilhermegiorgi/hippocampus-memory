@@ -24,6 +24,7 @@ dev = [
     "ruff>=0.4",
     "mypy>=1.10",
     "types-pyyaml>=6.0.12",
+    "coverage>=7.6",
 ]
 
 [project.scripts]
