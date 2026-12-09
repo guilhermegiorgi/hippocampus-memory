@@ -90,3 +90,7 @@ O resumo do CI inclui o relatório de cobertura dos testes do servidor.
 Consulte o [guia de contribuição](CONTRIBUTING.md), a
 [política de segurança](SECURITY.md) e o [changelog](CHANGELOG.md) em inglês.
 O projeto usa a licença [Apache 2.0](LICENSE).
+
+## Autor
+
+Criado e mantido por Guilherme Giorgi ([guilherme@ggailabs.com](mailto:guilherme@ggailabs.com)).
