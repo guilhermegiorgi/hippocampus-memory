@@ -84,3 +84,7 @@ The CI run summary includes the server test coverage report.
 See the [contribution guide](CONTRIBUTING.md), [security policy](SECURITY.md),
 and [changelog](CHANGELOG.md). The project is licensed under
 [Apache 2.0](LICENSE).
+
+## Author
+
+Created and maintained by Guilherme Giorgi ([guilherme@ggailabs.com](mailto:guilherme@ggailabs.com)).
