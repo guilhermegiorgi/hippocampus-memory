@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 (2026-12-10)
+
 ### Added
 
 - Every note now carries a `version`, and `write_note` accepts
