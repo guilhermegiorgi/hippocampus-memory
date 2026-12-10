@@ -21,6 +21,8 @@ Two rules hold this together, and both matter:
 
 from __future__ import annotations
 
+import hashlib
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -30,6 +32,28 @@ MAX_SCOPE_CHARACTERS = 400
 #: What separates the parts of a scope. Only the forward slash: a scope is
 #: compared, not resolved, so the shape that travels over HTTP is the one used.
 SEPARATOR = "/"
+
+#: The handoff of the whole base, read by a session that declares no project.
+GENERAL_HANDOFF = "handoff.md"
+
+#: Folder of the handoffs of each project, at the root of the base.
+HANDOFFS_FOLDER = "handoffs"
+
+#: Longest readable part of the file name of a project's handoff.
+_HANDOFF_NAME_CHARACTERS = 80
+
+
+def handoff_path(scope: str) -> str:
+    """Return the file of the handoff of the project ``scope``.
+
+    The name keeps the end of the path, which is what tells projects apart to
+    a reader, and a short digest of the whole scope, so that two paths that
+    read alike never share a file.
+    """
+    readable = re.sub(r"[^a-z0-9]+", "-", scope.lower()).strip("-")[-_HANDOFF_NAME_CHARACTERS:]
+    digest = hashlib.sha256(scope.encode("utf-8")).hexdigest()[:8]
+    name = f"{readable.strip('-')}-{digest}" if readable.strip("-") else digest
+    return f"{HANDOFFS_FOLDER}/{name}.md"
 
 
 def normalize_scope(value: Any) -> str | None:

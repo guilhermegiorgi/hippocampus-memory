@@ -41,6 +41,7 @@ Numa sessão, leia o guia inteiro antes de agir. Ele é o primeiro passo do prot
 ├── CLAUDE.md           arquivo-ponte: aponta para este guia
 ├── index.md            porta de entrada: o que é esta base e onde as coisas estão
 ├── handoff.md          transferência de sessão (fora do esquema de notas)
+├── handoffs/           transferência de sessão de cada projeto, quando a sessão declara um
 ├── types.yml           tipos de nota que esta base acrescenta aos do guia (facultativo)
 ├── entities/           quem é, o que é
 │   ├── people/
@@ -154,7 +155,7 @@ O título da frente é o nome puro da área ou do projeto, curto, sem data e na 
 
 **Conversa.** O nome do arquivo segue o padrão `participante--agente--assunto--data`. O corpo é um resumo, não uma transcrição: o que foi pedido, o que foi feito e o que ficou devendo.
 
-**Handoff.** É o único arquivo sem frontmatter e sem `id`. Serve para transferir uma sessão de trabalho entre duas instâncias de agente. Não recebe links de nenhuma nota. Guarda só o que ainda não está numa nota: o que já está registrado entra como link. Se uma sessão acabar sem handoff, a base sozinha tem de bastar para continuar o trabalho. A entrega de uma tarefa de um agente a outro não vai nesse arquivo: fica na própria tarefa, como um bullet datado que diz o que foi feito, o que vem depois e o que bloqueia.
+**Handoff.** É o único arquivo sem frontmatter e sem `id`. Serve para transferir uma sessão de trabalho entre duas instâncias de agente. Quando várias sessões trabalham ao mesmo tempo, uma por projeto, cada projeto tem o seu em `handoffs/`, e uma sessão só substitui o handoff do próprio projeto; o `handoff.md` da raiz fica para a sessão que não declara projeto. Não recebe links de nenhuma nota. Guarda só o que ainda não está numa nota: o que já está registrado entra como link. Se uma sessão acabar sem handoff, a base sozinha tem de bastar para continuar o trabalho. A entrega de uma tarefa de um agente a outro não vai nesse arquivo: fica na própria tarefa, como um bullet datado que diz o que foi feito, o que vem depois e o que bloqueia.
 
 **Index.** A porta de entrada. Declara quem é o dono da base, em que língua e fuso as notas são escritas, quais agentes escrevem nela, qual é o curador e o que não pode entrar na base. Lista as frentes em andamento e as decisões que valem para a base inteira. É a nota mais atualizada da base e a primeira a ser lida depois deste guia.
 

@@ -23,7 +23,7 @@ from ..domain.timeutil import clock_time, timestamp, weekday
 from ..rules.auth import CLOSING_STATUSES, Permissions
 from ..rules.digest import RULES_DIGEST
 from ..rules.lint import lint_base
-from ..rules.scope import normalize_scope
+from ..rules.scope import GENERAL_HANDOFF, handoff_path, normalize_scope
 from ..rules.tasks import assignee_of
 from ..rules.titles import exceptions_from, title_issues
 from ..rules.validation import validate_note, validate_text
@@ -88,7 +88,7 @@ class MemoryOperations(TaskOperations):
                 "agent": agent.to_dict() if agent is not None else None,
                 "rules": RULES_DIGEST,
                 "index": body_without_title(index_note.body).strip() if index_note else None,
-                "handoff": self.base.read_optional("handoff.md"),
+                **self._handoffs_for(session),
                 "active_workstreams": [
                     self.workstream_summary(meta, tasks)
                     for meta in self.index.all("workstream")
@@ -486,21 +486,49 @@ class MemoryOperations(TaskOperations):
         index_note = self.base.load("index.md") if self.base.index_file.is_file() else None
         return exceptions_from(index_note.frontmatter if index_note else None)
 
-    def set_handoff(self, agent: Agent, content: str) -> dict[str, Any]:
+    def _handoffs_for(self, session: str | None) -> dict[str, Any]:
+        """Return the handoff a session reads. Call inside the lock.
+
+        A session that declares its project reads the handoff of that project,
+        and the handoff of the whole base under its own key, since that one may
+        be another project's. A session without a project reads the handoff of
+        the whole base, as it always did.
+        """
+        general = self.base.read_optional(GENERAL_HANDOFF)
+        if session is None:
+            return {"handoff": general, "handoff_scope": None}
+        return {
+            "handoff": self.base.read_optional(handoff_path(session)),
+            "handoff_scope": session,
+            "handoff_without_project": general,
+        }
+
+    def set_handoff(self, agent: Agent, content: str, scope: str | None = None) -> dict[str, Any]:
         """Write the session handoff.
 
         The handoff holds only what is not yet in a note. Its links must point
         to existing notes, and it holds no credential, like everything else.
+
+        With ``scope``, the project of the session, the handoff is that
+        project's own and replaces only the previous handoff of the same
+        project: several sessions run at once, one per project, and each used
+        to erase the handoff of the others. Without it, the handoff is the one
+        of the whole base.
         """
         content = (content or "").strip("\n") + "\n"
+        session = normalize_scope(scope)
+        relative_path = handoff_path(session) if session is not None else GENERAL_HANDOFF
         with self._lock:
             self._sync()
             issues = validate_text(content, self._known_ids(), self.limits.max_entry_bytes)
             self._reject(issues)
             header = f"<!-- handoff written by {agent.id} at {timestamp(self._now())} -->\n"
-            path = self.base.write("handoff.md", header + content)
+            if session is not None:
+                header += f"<!-- project: {session} -->\n"
+            path = self.base.write(relative_path, header + content)
             result = {
-                "path": "handoff.md",
+                "path": relative_path,
+                "scope": session,
                 "commit": self._commit([path], "set_handoff", agent.id),
             }
             self._record_change(

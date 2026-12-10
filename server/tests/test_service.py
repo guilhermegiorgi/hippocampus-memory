@@ -603,3 +603,29 @@ def test_a_type_with_a_fixed_file_only_takes_its_own_id(
 
     assert codes(exc) == ["fixed-file-id"]
     assert (base_root / "index.md").read_text(encoding="utf-8") == index_before
+
+
+def test_each_project_keeps_its_own_handoff(service: BrainService, owner: Agent, base_root: Path):
+    orbe = "/work/clients/orbe"
+    kiosk = "/work/clients/kiosk/"
+
+    written = service.set_handoff(owner, "## Goal\n\nOrbe: deploy next.", scope=orbe)
+    service.set_handoff(owner, "## Goal\n\nKiosk: test the menu.", scope=kiosk)
+    service.set_handoff(owner, "## Goal\n\nThe whole base.")
+
+    assert written["path"].startswith("handoffs/") and written["scope"] == orbe
+    # One project never erases another's handoff.
+    orbe_context = service.get_context(scope=orbe)
+    assert "Orbe: deploy next." in orbe_context["handoff"]
+    assert "<!-- project: /work/clients/orbe -->" in orbe_context["handoff"]
+    assert orbe_context["handoff_scope"] == orbe
+    assert "The whole base." in orbe_context["handoff_without_project"]
+    assert "Kiosk: test the menu." in service.get_context(scope="/work/clients/kiosk")["handoff"]
+    # A session without a project reads the handoff of the whole base, as before.
+    assert "The whole base." in service.get_context()["handoff"]
+    assert service.get_context(scope="/work/elsewhere")["handoff"] is None
+    # Paths that read alike never share a file.
+    from hippocampus_memory.rules.scope import handoff_path
+
+    assert handoff_path("/a/GG.AI") != handoff_path("/a/GG-AI")
+    assert (base_root / written["path"]).is_file()

@@ -183,7 +183,10 @@ for hours, over many sessions, starts every session from these six steps:
 6. **Close the loop.** A task is marked done only with a note saying what was
    done. When another agent continues it, it is handed over with what was done,
    what comes next and what blocks it. The session handoff is written before
-   the session ends.
+   the session ends. A session that declares its project (the
+   `X-Hippocampus-Scope` header) writes and reads the handoff of that project,
+   in `handoffs/`, so sessions of different projects never erase each other's;
+   one without a project uses `handoff.md`.
 
 A write that breaks a rule is rejected with every problem listed, so that it can
 be fixed in one go.

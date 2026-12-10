@@ -358,7 +358,7 @@ def register_routes(
     )
     def set_handoff(payload: HandoffRequest) -> dict[str, Any]:
         """Write what the next session needs to continue the work."""
-        return service.set_handoff(identity.current(), payload.content)
+        return service.set_handoff(identity.current(), payload.content, identity.scope())
 
     agents = APIRouter(prefix=API_PREFIX, tags=["agents"])
 
