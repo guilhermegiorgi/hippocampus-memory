@@ -2,15 +2,41 @@
 
 ## Unreleased
 
+## 0.2.0 (2026-12-10)
+
 ### Added
 
-- Bilingual first-use guide and a copyable personal memory starter.
-- Compact project context over MCP and REST, with task and decision sources.
+- Search notes by meaning: `find_notes` with `meaning=true` ranks notes by how
+  close they are to the question. The vectors of the notes are derived, kept
+  beside the documents and refreshed in the background after each commit.
+  Without an embedding service the search falls back to words (#36).
+- One session handoff per project: a session that declares its project writes
+  and reads `handoffs/<project>.md`, so parallel sessions no longer erase each
+  other's handoff. Sessions without a project keep `handoff.md` (#37).
+- The owner and the curator can delete a note (`delete_note`,
+  `DELETE /v1/notes/{id}`), with a reason (#33).
+- A `workstream-title` lint warning, also returned on workstream writes, and
+  `exclude_type` on the graph (#32).
+- A `task-triage` lint warning for large tasks finished more than seven days
+  ago (#31).
+- Compact project context over MCP and REST, with task and decision
+  sources (#28).
+- Bilingual first-use guide and a copyable personal memory starter (#27).
+
+### Changed
+
+- A daily timeline entry now ends with its author and source, like the
+  entries of every other note: `- 14:05 Text (agent; source)`. Readers that
+  parse the daily notes see the attribution as part of the text (#35).
+- Guide on concise memory writing and the seven-day triage of finished
+  tasks (#30).
 
 ### Fixed
 
+- A note of a type with a fixed file (`index`) must use that file's id.
+  Another id was written over `index.md` (#35).
 - Keep scoped tasks out of a project summary when their only connection is
-  a shared workstream with no declared repository paths.
+  a shared workstream with no declared repository paths (#29).
 
 ## 0.1.0
 
