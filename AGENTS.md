@@ -201,7 +201,7 @@ Em todos os papéis vale a mesma divisão de responsabilidades:
 
 ## 7. Os quatro eixos de acesso
 
-Não há índice vetorial. O agente encontra uma nota por quatro eixos, e cada um tem um lugar próprio na estrutura:
+A base não depende de índice vetorial. O agente encontra uma nota por quatro eixos, e cada um tem um lugar próprio na estrutura:
 
 | Eixo | Pergunta | Onde está | Como usar |
 |---|---|---|---|
@@ -210,7 +210,7 @@ Não há índice vetorial. O agente encontra uma nota por quatro eixos, e cada u
 | Relação | O que mais fala disto? | Os links `[[id]]` | `grep -rl "\[\[id\]\]" .` |
 | Tempo | O que aconteceu em tal data? | `timeline/daily/` e os blocos de estado | abrir `timeline/daily/aaaa-mm-dd.md` |
 
-Um índice semântico pode ser construído por cima da base, para a busca por significado. Ele é um derivado, que pode ser apagado e reconstruído. Nunca é a única cópia de nada.
+Um índice semântico pode ser construído por cima da base, para a busca por significado. Ele é um derivado, que pode ser apagado e reconstruído. Nunca é a única cópia de nada. O serviço de acesso oferece um: com um serviço de embeddings configurado, a busca de notas aceita uma pergunta com outras palavras que as da nota e cai na busca por palavra quando ele falta.
 
 **Documentos ficam ao lado da base, não dentro dela.** Um PDF, uma planilha, um relatório longo não são nota: são grandes demais, ninguém da base os escreveu, e transformá-los em notas afoga o grafo em texto que não é de ninguém. Eles são guardados à parte, cortados em trechos, cada trecho com o vetor do seu significado, e consultados por pergunta em vez de por palavra. O que vale do documento vira nota, escrita por um agente, que aponta para onde o documento está. O trecho nunca é nota: não entra no grafo, na busca por palavra, na verificação da base nem no backup, e não cria link. O arquivo em si continua fora, citado pelo seu identificador, como manda a seção 9. Quem oferece isso é o serviço de acesso; a base continua inteira sem ele.
 

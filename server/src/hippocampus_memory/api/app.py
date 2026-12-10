@@ -30,6 +30,7 @@ from .. import __version__
 from ..composition import build_backup, build_service
 from ..config import ConfigurationError, Settings
 from ..rules.auth import Agent, CombinedTokenStore, Role
+from ..service.meaning import NoteVectorWorker
 from ..storage.oauth import OAuthStore
 from .http import register_error_handlers, register_routes
 from .identity import BearerTokenMiddleware, RequestIdentity
@@ -88,6 +89,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         store = CombinedTokenStore(declared, service.agents, oauth)
     identity = RequestIdentity(store, fallback=None if settings.require_auth else OPEN_MODE_AGENT)
     backup = build_backup(settings, service)
+    # With an embedding service, the vectors of the notes follow every commit.
+    meaning = NoteVectorWorker(service) if service.embedder is not None else None
+    if meaning is not None:
+        service.on_commit(meaning.request)
     mcp = build_mcp(service, identity, backup)
     mcp_app = mcp.http_app(path=MCP_PATH)
 
@@ -98,10 +103,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             async with mcp_app.lifespan(app):
                 if backup is not None:
                     backup.start()
+                if meaning is not None:
+                    meaning.start()
                 yield
         finally:
             if backup is not None:
                 backup.stop()
+            if meaning is not None:
+                meaning.stop()
             service.close()
             index.close()
 

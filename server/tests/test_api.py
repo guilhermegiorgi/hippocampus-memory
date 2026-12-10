@@ -89,6 +89,14 @@ async def test_every_rest_operation_answers(client):
     searched = await client.get("/v1/notes/search", params={"q": "client", "type": "org"})
     assert [hit["id"] for hit in searched.json()["hits"]] == ["acme"]
     assert searched.json()["hits"][0]["snippet"]
+    # Without an embedding service, a search by meaning falls back to the words.
+    by_meaning = await client.get(
+        "/v1/notes/search", params={"q": "client", "type": "org", "meaning": "true"}
+    )
+    assert (by_meaning.json()["mode"], [hit["id"] for hit in by_meaning.json()["hits"]]) == (
+        "words",
+        ["acme"],
+    )
 
     entry = await client.post(
         "/v1/entries", json={"target": "timeline", "text": "Started → [[acme]]"}

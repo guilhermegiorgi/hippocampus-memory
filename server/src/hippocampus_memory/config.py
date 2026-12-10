@@ -347,6 +347,15 @@ class Settings:
             return self.vectors_store
         return folder / "vectors.sqlite3"
 
+    @property
+    def note_vectors_store_path(self) -> Path:
+        """Path of the file holding the vectors of the notes.
+
+        It sits beside the file of documents, so that it lives on the same
+        volume and a restart does not pay to embed the whole base again.
+        """
+        return self.vectors_store_path.parent / "note-vectors.sqlite3"
+
     def validate(self) -> None:
         """Fail early, with a clear message, on a configuration that cannot run.
 

@@ -203,7 +203,7 @@ def register_routes(
     @router.get(
         "/notes/search",
         response_model=SearchResponse,
-        summary="Search the base by words.",
+        summary="Search the base by words, or by meaning.",
     )
     def find_notes(
         q: str = Query(min_length=1, description="The words to search for."),
@@ -215,9 +215,17 @@ def register_routes(
             description="Keep only the notes that declare this persona, as an exact match.",
         ),
         limit: int = Query(default=20, ge=1, description="Most hits to return."),
+        meaning: bool = Query(
+            default=False,
+            description="Rank the notes by how close they are to the meaning of the query.",
+        ),
     ) -> dict[str, Any]:
-        """Search ids, titles, aliases and bodies. Hits are ranked by relevance."""
-        return service.find_notes(q, note_type, limit, persona)
+        """Search ids, titles, aliases and bodies. Hits are ranked by relevance.
+
+        With ``meaning``, the notes are ranked by meaning instead; without an
+        embedding service the search falls back to the words and says why.
+        """
+        return service.find_notes(q, note_type, limit, persona, meaning)
 
     @router.get(
         "/notes/{note_id}",

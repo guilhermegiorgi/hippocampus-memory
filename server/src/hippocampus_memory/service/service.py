@@ -78,6 +78,7 @@ from .agents import AgentOperations
 from .changes import ChangesOperations
 from .documents import DocumentOperations
 from .graph import GraphOperations
+from .meaning import MeaningOperations
 from .presence import PresenceOperations
 from .project_context import ProjectContextOperations
 from .recorder import RecorderOperations
@@ -86,6 +87,7 @@ __all__ = ["BrainService"]
 
 
 class BrainService(
+    MeaningOperations,
     AgentOperations,
     GraphOperations,
     ProjectContextOperations,

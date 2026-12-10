@@ -146,6 +146,16 @@ class SearchResponse(BaseModel):
     persona: str | None = Field(
         default=None, description="The persona the hits were restricted to, if any."
     )
+    mode: str | None = Field(
+        default=None,
+        description='With meaning asked for: "meaning", or "words" when it fell back.',
+    )
+    fallback: str | None = Field(
+        default=None, description="Why a search by meaning fell back to the words."
+    )
+    notes_embedded: int | None = Field(
+        default=None, description="How many notes the search by meaning covers."
+    )
     hits: list[SearchHit]
 
 
