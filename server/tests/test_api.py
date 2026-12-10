@@ -111,7 +111,7 @@ async def test_every_rest_operation_answers(client):
                     {
                         "time": "14:05",
                         "end": None,
-                        "text": "Started → [[acme]]",
+                        "text": "Started → [[acme]] (guilherme)",
                         "links": ["acme"],
                     }
                 ],

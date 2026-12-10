@@ -251,7 +251,8 @@ class MemoryOperations(TaskOperations):
             - 2026-01-31 09:41 Deployed version 1.2 (atlas; observed: health check)
 
         ``source`` says who informed or how the fact was checked. An entry in
-        the daily timeline carries only the time, as in the guide.
+        the daily timeline carries the clock time and the same attribution, so
+        that a day written by several agents still says who wrote each line.
         """
         text = (text or "").strip()
         if not text:
@@ -262,10 +263,10 @@ class MemoryOperations(TaskOperations):
             now = self._now()
             issues = validate_text(text, self._known_ids(), self.limits.max_entry_bytes)
             self._reject(issues)
-            if target in DAY_TARGETS:
-                return self._append_to_day(agent, now, text, day)
-            note = self._load(target)
             attribution = agent.id + (f"; {source_text}" if source_text else "")
+            if target in DAY_TARGETS:
+                return self._append_to_day(agent, now, text, day, attribution)
+            note = self._load(target)
             entry = f"- {timestamp(now)} {text} ({attribution})"
             self.base.write(note.relative_path, note.raw.rstrip("\n") + "\n" + entry + "\n")
             return self._after_write(
@@ -277,7 +278,7 @@ class MemoryOperations(TaskOperations):
             )
 
     def _append_to_day(
-        self, agent: Agent, now: dt.datetime, text: str, day: str | None
+        self, agent: Agent, now: dt.datetime, text: str, day: str | None, attribution: str
     ) -> dict[str, Any]:
         """Write an entry in the daily note. Call inside the lock."""
         date = _parse_day(day) if day else now.date()
@@ -293,7 +294,7 @@ class MemoryOperations(TaskOperations):
                 {"aliases": [], "author": agent.id},
                 f"# {date.isoformat()} ({weekday(date)})\n",
             )
-        entry = f"- {clock_time(now)} {text}"
+        entry = f"- {clock_time(now)} {text} ({attribution})"
         # The first entry follows the heading after a blank line, as in the guide.
         separator = "\n" if "\n- " in raw else "\n\n"
         self.base.write(relative_path, raw.rstrip("\n") + separator + entry + "\n")

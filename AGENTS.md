@@ -148,7 +148,7 @@ O título da frente é o nome puro da área ou do projeto, curto, sem data e na 
 
 **Caso.** Uma ocorrência com começo, diagnóstico e fim: um bug, um incidente, um chamado de cliente, um pedido. Nem toda ocorrência vira caso. O sistema que já registra ocorrências (tracker, painel, caixa de entrada) continua sendo a lista. O caso entra na base quando a solução pode se repetir ou quando precisa atravessar sessões. Ele guarda o que o tracker não guarda: a causa, o que foi tentado, o que resolveu e a lição que ficou. A lição vira fato, decisão ou procedimento, e o caso aponta para ela.
 
-**Dia.** O nome do arquivo é a data. O corpo é uma lista de bullets com horário, e cada bullet traz um link para a nota afetada pelo episódio.
+**Dia.** O nome do arquivo é a data. O corpo é uma lista de bullets com horário, e cada bullet traz um link para a nota afetada pelo episódio. O serviço fecha cada bullet com o agente que o escreveu e a origem, como nas entradas das outras notas, porque vários agentes escrevem no mesmo dia.
 
 **Mês.** Um resumo escrito quando o mês termina. Um bullet por frente, com o que mudou, e links para as decisões e para os dias em que a frente andou. Não introduz fato novo: só aponta.
 
@@ -670,7 +670,7 @@ author: <agente>
 # aaaa-mm-dd (dia da semana)
 
 <Canal e língua da conversa. Thread: [[<conversa>]]>.
-- hh:mm–hh:mm <o que aconteceu> → [[<nota afetada>]].
+- hh:mm–hh:mm <o que aconteceu> → [[<nota afetada>]] (<agente>; <origem>).
 ```
 
 Mês:
