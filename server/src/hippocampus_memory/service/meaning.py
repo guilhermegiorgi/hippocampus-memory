@@ -136,39 +136,55 @@ class MeaningOperations(MemoryOperations):
         note_type: str | None = None,
         limit: int = 20,
         persona: str | None = None,
-        meaning: bool = False,
+        meaning: bool | None = None,
     ) -> dict[str, Any]:
-        """Search the base by words, or by meaning with ``meaning``.
+        """Search the base by words, by meaning, or by both.
 
-        By meaning, a hit is a note whose text is close to the meaning of the
-        query, with the passage that matched best as its snippet and the cosine
-        similarity as its score. Without an embedding service, or when it fails,
-        the search falls back to the words and says why in ``fallback``.
+        ``meaning`` left out searches by both when an embedding service is
+        configured: the two rankings are merged, so a note found by its words
+        and a note found by what it means both come back, and a note found by
+        both comes first. ``True`` searches by meaning only, ``False`` by words
+        only. Without an embedding service, or when it fails, the search uses
+        the words, and says why in ``fallback`` whenever meaning was involved.
         """
-        if not meaning:
-            return super().find_notes(query, note_type, limit, persona)
         wanted = query.strip()
-        reason = None
-        hits: list[Any] = []
-        if not wanted:
-            reason = "the query is empty"
-        elif self.embedder is None:
-            reason = "no embedding service is configured"
-        else:
-            self._check_type(note_type)
-            declared = self._check_persona(persona)
-            asked = self._clamp(limit)
-            try:
-                # Outside the lock on purpose: this reaches the network.
-                vector = self.embedder.embed_query(wanted)
-                filtered = note_type is not None or bool(declared)
-                hits = self.note_vectors.search(vector, asked * 5 if filtered else asked)
-            except (EmbeddingError, StorageError) as error:
-                reason = f"the search by meaning failed: {error}"
+        if meaning is False or (meaning is None and (self.embedder is None or not wanted)):
+            return super().find_notes(query, note_type, limit, persona)
+        self._check_type(note_type)
+        declared = self._check_persona(persona)
+        asked = self._clamp(limit)
+        by_meaning, reason = self._meaning_hits(wanted, note_type, declared, asked * 2)
         if reason is not None:
             result = super().find_notes(query, note_type, limit, persona)
             result.update(mode="words", fallback=reason)
             return result
+        notes, _ = self.note_vectors.count()
+        answer = {
+            "query": query,
+            "type": note_type,
+            "persona": declared,
+            "notes_embedded": notes,
+        }
+        if meaning:
+            return {**answer, "mode": "meaning", "hits": by_meaning[:asked]}
+        by_words = super().find_notes(query, note_type, asked * 2, persona)["hits"]
+        return {**answer, "mode": "hybrid", "hits": _merge(by_words, by_meaning, asked, wanted)}
+
+    def _meaning_hits(
+        self, wanted: str, note_type: str | None, declared: str | None, asked: int
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        """Return the notes closest in meaning, or why they could not be searched."""
+        if not wanted:
+            return [], "the query is empty"
+        if self.embedder is None:
+            return [], "no embedding service is configured"
+        try:
+            # Outside the lock on purpose: this reaches the network.
+            vector = self.embedder.embed_query(wanted)
+            filtered = note_type is not None or bool(declared)
+            hits = self.note_vectors.search(vector, asked * 5 if filtered else asked)
+        except (EmbeddingError, StorageError) as error:
+            return [], f"the search by meaning failed: {error}"
         found: list[dict[str, Any]] = []
         with self._lock:
             self._sync()
@@ -192,15 +208,38 @@ class MeaningOperations(MemoryOperations):
                 )
                 if len(found) >= asked:
                     break
-        notes, _ = self.note_vectors.count()
-        return {
-            "query": query,
-            "type": note_type,
-            "persona": declared,
-            "mode": "meaning",
-            "notes_embedded": notes,
-            "hits": found,
-        }
+        return found, None
+
+
+#: Damping of the reciprocal rank fusion: the usual value, which keeps one
+#: ranking's first place from drowning the other ranking.
+_FUSION_K = 60
+
+
+def _merge(
+    by_words: list[dict[str, Any]], by_meaning: list[dict[str, Any]], limit: int, query: str
+) -> list[dict[str, Any]]:
+    """Merge two rankings of notes by reciprocal rank fusion.
+
+    The scores of the two searches are not comparable, but their ranks are: a
+    note gains ``1 / (k + rank)`` from each ranking it appears in. A note whose
+    id is the query stays first, as in the search by words. The snippet comes
+    from the words when they matched, since it shows them.
+    """
+    scores: dict[str, float] = {}
+    hits: dict[str, dict[str, Any]] = {}
+    for ranking in (by_words, by_meaning):
+        for rank, hit in enumerate(ranking):
+            scores[hit["id"]] = scores.get(hit["id"], 0.0) + 1.0 / (_FUSION_K + rank + 1)
+            hits.setdefault(hit["id"], hit)
+    order = sorted(scores, key=lambda note: -scores[note])
+    exact = query.casefold()
+    for note in order:
+        if note.casefold() == exact:
+            order.remove(note)
+            order.insert(0, note)
+            break
+    return [{**hits[note], "score": round(scores[note], 6)} for note in order[:limit]]
 
 
 class NoteVectorWorker:

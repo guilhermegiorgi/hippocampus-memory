@@ -215,15 +215,16 @@ def register_routes(
             description="Keep only the notes that declare this persona, as an exact match.",
         ),
         limit: int = Query(default=20, ge=1, description="Most hits to return."),
-        meaning: bool = Query(
-            default=False,
-            description="Rank the notes by how close they are to the meaning of the query.",
+        meaning: bool | None = Query(
+            default=None,
+            description="Left out: by words and by meaning together, when an embedding"
+            " service is configured. true: by meaning only. false: by words only.",
         ),
     ) -> dict[str, Any]:
         """Search ids, titles, aliases and bodies. Hits are ranked by relevance.
 
-        With ``meaning``, the notes are ranked by meaning instead; without an
-        embedding service the search falls back to the words and says why.
+        By default the words and the meaning are searched together when an
+        embedding service is configured; ``meaning`` picks one of them.
         """
         return service.find_notes(q, note_type, limit, persona, meaning)
 
@@ -343,6 +344,7 @@ def register_routes(
             payload.body,
             payload.aliases,
             identity.fields_with_persona(payload.fields),
+            payload.expected_version,
         )
 
     @router.delete(

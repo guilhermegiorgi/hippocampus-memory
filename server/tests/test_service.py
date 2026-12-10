@@ -7,6 +7,7 @@ import pytest
 
 from hippocampus_memory.domain.errors import (
     BadRequestError,
+    ConflictError,
     InvalidContentError,
     NotFoundError,
     PermissionDeniedError,
@@ -629,3 +630,40 @@ def test_each_project_keeps_its_own_handoff(service: BrainService, owner: Agent,
 
     assert handoff_path("/a/GG.AI") != handoff_path("/a/GG-AI")
     assert (base_root / written["path"]).is_file()
+
+
+def test_a_note_changed_since_it_was_read_is_not_replaced(service: BrainService, owner: Agent):
+    first = service.write_note(owner, "acme", "org", ACME)
+    read = service.read_note("acme")["version"]
+    assert first["note"]["version"] == read
+
+    # Another write lands between the read and the replacement.
+    service.write_note(owner, "acme", "org", ACME + "\n- Moved offices.", expected_version=read)
+    with pytest.raises(ConflictError) as exc:
+        service.write_note(owner, "acme", "org", ACME + "\n- Stale edit.", expected_version=read)
+
+    current = service.read_note("acme")
+    assert current["version"] in str(exc.value)
+    assert "Moved offices." in current["body"] and "Stale edit." not in current["body"]
+
+
+def test_a_version_check_on_a_new_note_and_the_warning_without_one(
+    service: BrainService, owner: Agent
+):
+    created = service.write_note(owner, "acme", "org", ACME, expected_version="")
+    assert created["warnings"] == []
+    with pytest.raises(ConflictError):
+        service.write_note(owner, "acme", "org", ACME, expected_version="")
+
+    replaced = service.write_note(owner, "acme", "org", ACME + "\n- Again.")
+    assert [issue["code"] for issue in replaced["warnings"]] == ["unchecked-replace"]
+
+
+def test_the_answer_names_who_wrote_the_entry_not_who_opened_the_day(
+    service: BrainService, owner: Agent, collaborator: Agent
+):
+    service.append_entry(collaborator, "timeline", "Opened the day.")
+
+    answer = service.append_entry(owner, "timeline", "Second line.")
+
+    assert (answer["author"], answer["day_author"]) == ("guilherme", "support-bot")

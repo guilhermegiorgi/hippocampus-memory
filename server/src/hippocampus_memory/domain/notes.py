@@ -13,6 +13,7 @@ link to and it never changes.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -148,6 +149,16 @@ class Note:
         """Return the ids this note links to."""
         return extract_links(self.body)
 
+    @property
+    def version(self) -> str:
+        """A digest of the file as it is now.
+
+        It changes with every write, so an agent that read the note can say
+        which version it is replacing, and a write made meanwhile by another
+        agent is caught instead of erased.
+        """
+        return hashlib.sha256(self.raw.encode("utf-8")).hexdigest()[:16]
+
     def to_dict(self) -> dict[str, Any]:
         """Return the note as the JSON payload shared by both adapters."""
         return {
@@ -157,6 +168,7 @@ class Note:
             "title": self.title,
             "aliases": self.aliases,
             "author": self.author,
+            "version": self.version,
             "frontmatter": self.frontmatter,
             "body": self.body,
             "links": self.links(),

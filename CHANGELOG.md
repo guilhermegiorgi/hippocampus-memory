@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Added
+
+- Every note now carries a `version`, and `write_note` accepts
+  `expected_version`: a replacement over a note that changed since it was read
+  is refused with a conflict (409) that gives the current version, instead of
+  erasing the other agent's change. An empty value means the note must not
+  exist yet. Replacing without it still works, with an `unchecked-replace`
+  warning (#39).
+
+### Changed
+
+- With an embedding service configured, `find_notes` searches by words and by
+  meaning together by default and merges both rankings (`mode: hybrid`).
+  `meaning=true` keeps meaning only; `meaning=false` keeps words only (#39).
+- Appending to the daily timeline answers with `author`, the agent that wrote
+  the entry, and `day_author`, the agent that opened the day. `author` used to
+  be the latter (#39).
+
 ## 0.2.0 (2026-12-10)
 
 ### Added

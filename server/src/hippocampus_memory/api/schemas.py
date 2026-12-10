@@ -50,6 +50,12 @@ class EntryRequest(_Model):
 class NoteWriteRequest(_Model):
     """A whole note to create or to replace."""
 
+    expected_version: str | None = Field(
+        default=None,
+        description="The version of the note as it was read, when replacing it. A write"
+        " over a note that changed since is refused with 409. An empty text means the"
+        " note must not exist yet.",
+    )
     type: str = Field(description="The note type, which decides the folder.")
     body: str = Field(
         min_length=1, description="The Markdown after the frontmatter. Must start with '# Title'."
@@ -148,7 +154,8 @@ class SearchResponse(BaseModel):
     )
     mode: str | None = Field(
         default=None,
-        description='With meaning asked for: "meaning", or "words" when it fell back.',
+        description='How the hits were found: "hybrid", "meaning", or "words" when'
+        " the meaning was expected and the search fell back.",
     )
     fallback: str | None = Field(
         default=None, description="Why a search by meaning fell back to the words."
@@ -336,7 +343,14 @@ class EntryResponse(_Model):
     entry: str
     commit: str | None = None
     author: str | None = Field(
-        default=None, description="Agent that created the daily note. Only for the timeline."
+        default=None,
+        description="Agent that wrote this entry. Only for the timeline: an entry in a note"
+        " carries it in its text.",
+    )
+    day_author: str | None = Field(
+        default=None,
+        description="Agent that opened the daily note, which may be another. Only for the"
+        " timeline.",
     )
 
 

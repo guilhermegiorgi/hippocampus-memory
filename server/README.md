@@ -263,6 +263,12 @@ of every model, create the agent with the REST call above.
 | Revoke an agent | curators and collaborators | collaborators | no one |
 | Ask for a sync of the backup | yes | yes | no |
 
+Every note carries a `version`, a digest of its file. To replace a note, pass
+the `version` you read as `expected_version`: when another agent wrote the note
+since, the write is refused with 409 and the current version, so it is read
+again and merged instead of erased. Without `expected_version` the replacement
+still happens, with an `unchecked-replace` warning.
+
 A task follows a rule of its own: the agent it is assigned to may change it and
 finish it, whoever that agent is, and so may the owner and the curator. A task
 assigned to nobody may be changed by anyone, and is finished only by the owner
@@ -727,13 +733,16 @@ in an error message or in a log.
 
 ### Finding notes by meaning
 
-With an embedding service configured, the notes can also be found by meaning:
-`find_notes` with `meaning=true` (`GET /v1/notes/search?q=&meaning=true`) ranks
-the notes by how close they are to what the query means, so a question asked in
-other words than the note uses still finds it. The snippet of each hit is the
-passage that matched best, and the score is its cosine similarity. `type` and
-`persona` narrow the search as they do by words. Without an embedding service,
-or when it fails, the search falls back to the words and `fallback` says why.
+With an embedding service configured, the notes are also found by meaning, so a
+question asked in other words than the note uses still finds it. By default
+`find_notes` (`GET /v1/notes/search?q=`) searches the words and the meaning
+together and merges the two rankings by reciprocal rank (`mode: hybrid`): a
+note found both ways comes first, and a note whose id is the query stays first.
+`meaning=true` searches by meaning only, with the passage that matched best as
+the snippet and its cosine similarity as the score; `meaning=false` searches by
+words only and never reaches the embedding service. `type` and `persona`
+narrow every mode. Without an embedding service the search is by words, and
+when the service fails, `fallback` says why.
 
 The vectors of the notes are **derived**, like the search index. They live in
 `note-vectors.sqlite3`, beside the file of documents, and can be deleted at any

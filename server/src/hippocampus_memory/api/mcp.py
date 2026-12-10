@@ -152,26 +152,26 @@ def build_mcp(
         note_type: str | None = None,
         limit: int = 20,
         persona: str | None = None,
-        meaning: bool = False,
+        meaning: bool | None = None,
     ) -> dict[str, Any]:
-        """Search the base for words, in ids, titles, aliases and bodies, or by meaning.
+        """Search the base, in ids, titles, aliases and bodies, by words and by meaning.
 
-        Search by words first when you know a name, an id or a term the note uses. Set
-        `meaning` when you are asking a question in your own words, or when the words found
-        nothing: it ranks the notes by how close they are to what the query means, so
-        "was the database left open?" finds a note about an exposed Postgres port.
+        By default both are searched and merged (`mode` "hybrid"), so a note that uses
+        your words and a note that answers your question in other words both come back.
+        Ask a question in your own words or give the term the note uses; both work.
 
         Args:
-            query: The words to search for, or the question when `meaning` is set.
+            query: The words to search for, or the question.
             note_type: Restrict the search to one type, such as "decision" or "workstream".
             limit: The most hits to return.
             persona: Keep only the notes that declare this persona, as an exact match.
-            meaning: Rank by meaning instead of by words. Without an embedding service the
-                search falls back to the words, and `fallback` says why.
+            meaning: Leave it out for both. true searches by meaning only; false by words
+                only, which is exact and never reaches the embedding service.
 
         Returns:
             The hits, most relevant first, each with its id, type, title, path and a snippet.
-            By meaning, the snippet is the passage that matched best and `mode` is "meaning".
+            `mode` says how they were found; `fallback` says why the meaning was not used
+            when it was expected.
         """
         return perform(lambda: service.find_notes(query, note_type, limit, persona, meaning))
 
@@ -315,11 +315,14 @@ def build_mcp(
         body: str,
         aliases: list[str] | None = None,
         fields: dict[str, Any] | None = None,
+        expected_version: str | None = None,
     ) -> dict[str, Any]:
         """Create or replace a whole note. The note is stored in the folder of its type.
 
         Replace a note only if you created it or you are the curator. To add to another
-        agent's note, use `append_entry`.
+        agent's note, use `append_entry`. To replace a note, read it first and pass its
+        `version` as `expected_version`: if another agent changed it meanwhile, the write
+        is refused with the current version instead of erasing their change.
 
         Args:
             note_id: The id of the note: lowercase letters, digits and hyphens.
@@ -335,11 +338,14 @@ def build_mcp(
                 the function you are acting under: a short text on one line, which you declare and
                 the service does not check. Notes are then found with the `persona` of
                 `find_notes`.
+            expected_version: The `version` of the note as `read_note` returned it, when
+                replacing it. An empty text means the note must not exist yet.
 
         Returns:
-            The note as written, the git commit, if any, and `warnings`: problems that did
-            not block the write, such as a workstream title that breaks the title convention
-            (code "workstream-title"). Fix the title and write the note again.
+            The note as written, with its new `version`, the git commit, if any, and
+            `warnings`: problems that did not block the write, such as a workstream title
+            that breaks the title convention (code "workstream-title") or a replacement made
+            without `expected_version` (code "unchecked-replace").
         """
         return perform(
             lambda: service.write_note(
@@ -349,6 +355,7 @@ def build_mcp(
                 body,
                 aliases or [],
                 identity.fields_with_persona(fields or {}),
+                expected_version,
             )
         )
 
