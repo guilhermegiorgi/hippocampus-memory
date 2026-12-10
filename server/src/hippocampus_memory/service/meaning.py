@@ -167,7 +167,17 @@ class MeaningOperations(MemoryOperations):
         }
         if meaning:
             return {**answer, "mode": "meaning", "hits": by_meaning[:asked]}
-        by_words = super().find_notes(query, note_type, asked * 2, persona)["hits"]
+        # Only the notes that hold every word: a free question would otherwise
+        # bring every note that says "the" or "of", and drown the meaning.
+        with self._lock:
+            self._sync()
+            by_words = self.index.search(
+                query,
+                note_type,
+                asked * 2,
+                ("persona", declared) if declared else None,
+                loose=False,
+            )
         return {**answer, "mode": "hybrid", "hits": _merge(by_words, by_meaning, asked, wanted)}
 
     def _meaning_hits(

@@ -375,6 +375,7 @@ class SearchIndex:
         note_type: str | None = None,
         limit: int = 20,
         field: tuple[str, str] | None = None,
+        loose: bool = True,
     ) -> list[dict[str, Any]]:
         """Search the base for the words of ``query``.
 
@@ -384,13 +385,17 @@ class SearchIndex:
         returned. A note whose id or an alias equals the whole query is always
         returned first. With ``field``, a name and a value, only the notes whose
         frontmatter field of that name has that value are returned.
+
+        With ``loose`` false, only notes holding every word are returned: a
+        question in free words matches nearly every note on "the" or "of", and
+        that noise is worse than nothing when another ranking is beside it.
         """
         tokens = tokens_of(query)
         if not tokens:
             return self.recent(note_type, limit, field)
         if self.fts_enabled:
             hits = self._search_full_text(tokens, note_type, limit, "AND", field)
-            if not hits and len(tokens) > 1:
+            if not hits and len(tokens) > 1 and loose:
                 hits = self._search_full_text(tokens, note_type, limit, "OR", field)
         else:
             hits = self._search_substring(tokens, note_type, limit, field)

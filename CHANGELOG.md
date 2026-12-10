@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 (2026-12-10)
+
 ### Added
 
 - Every note now carries a `version`, and `write_note` accepts
@@ -16,6 +18,9 @@
 - With an embedding service configured, `find_notes` searches by words and by
   meaning together by default and merges both rankings (`mode: hybrid`).
   `meaning=true` keeps meaning only; `meaning=false` keeps words only (#39).
+  In the merge, the words count only for notes that hold every word of the
+  query, so a question in free words is not drowned by notes that merely say
+  "the" or "of" (#40).
 - Appending to the daily timeline answers with `author`, the agent that wrote
   the entry, and `day_author`, the agent that opened the day. `author` used to
   be the latter (#39).

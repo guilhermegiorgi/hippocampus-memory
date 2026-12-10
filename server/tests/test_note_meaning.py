@@ -216,3 +216,19 @@ def test_the_worker_follows_the_commits(meaning, owner):
         worker.stop()
 
     assert meaning.note_vectors.count()[0] >= 1
+
+
+def test_a_free_question_is_not_drowned_by_common_words(meaning, owner):
+    meaning.write_note(owner, "supplier-deal", "decision", DEAL)
+    # Holds the common words of the question, nothing of its meaning.
+    meaning.write_note(owner, "diary", "fact", "# Diary\n\nWhen we went to the market of the town.")
+    meaning.refresh_note_vectors()
+
+    answer = meaning.find_notes("when do we renew the contract of the supplier")
+
+    assert answer["mode"] == "hybrid"
+    assert ids(answer)[0] == "supplier-deal"
+    # No note holds every word, so the words add nothing: the diary is scored
+    # by its meaning alone, never boosted by "the" and "of".
+    diary = next(hit for hit in answer["hits"] if hit["id"] == "diary")
+    assert diary["score"] <= 1 / 61 + 1e-9
