@@ -179,6 +179,17 @@ def validate_note(
                 f"unknown type {note_type!r}. Known types: {', '.join(layout.types)}",
             )
         )
+    elif spec.fixed_filename and note_id != spec.fixed_filename.removesuffix(".md"):
+        # A type with a fixed file has one note only. Another id would be
+        # written over that file, replacing the note that lives there.
+        fixed_id = spec.fixed_filename.removesuffix(".md")
+        issues.append(
+            Issue(
+                "fixed-file-id",
+                f"a note of type {note_type} is the file {spec.fixed_filename}, so its id"
+                f" must be {fixed_id!r}; choose another type for {note_id!r}",
+            )
+        )
     if title_of(body) is None:
         issues.append(
             Issue("missing-title", "the body must start with a level-one heading: # Title")

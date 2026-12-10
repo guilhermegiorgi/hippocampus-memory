@@ -206,18 +206,21 @@ def test_an_entry_can_go_to_the_daily_timeline(
 
     today = service.append_entry(collaborator, "timeline", "Started the pilot → [[acme]]")
     service.append_entry(collaborator, "timeline", "Second entry.", day="2026-12-03")
+    # The day was opened by the collaborator; a line by the owner still names the owner.
+    service.append_entry(owner, "timeline", "Checked it.", source="observed: log", day="2026-12-03")
     earlier = service.append_entry(owner, "timeline", "Earlier that week.", day="2026-11-30")
 
     daily = base_root / "timeline/daily/2026-12-03.md"
     assert daily.read_text(encoding="utf-8") == (
         "---\nid: 2026-12-03\ntype: timeline-daily\naliases: []\nauthor: support-bot\n---\n"
         "\n# 2026-12-03 (Thu)\n\n"
-        "- 14:05 Started the pilot → [[acme]]\n"
-        "- 14:05 Second entry.\n"
+        "- 14:05 Started the pilot → [[acme]] (support-bot)\n"
+        "- 14:05 Second entry. (support-bot)\n"
+        "- 14:05 Checked it. (guilherme; observed: log)\n"
     )
-    assert "- 14:05 Earlier that week.\n" in (base_root / "timeline/daily/2026-11-30.md").read_text(
-        encoding="utf-8"
-    )
+    assert "- 14:05 Earlier that week. (guilherme)\n" in (
+        base_root / "timeline/daily/2026-11-30.md"
+    ).read_text(encoding="utf-8")
     assert today["path"] == "timeline/daily/2026-12-03.md"
     assert today["author"] == "support-bot"
     assert earlier["author"] == "guilherme"
@@ -353,14 +356,24 @@ def test_the_timeline_covers_a_period_and_can_be_filtered_by_a_note(
     )
     assert [day["date"] for day in period["days"]] == ["2026-12-01", "2026-12-03"]
     assert period["days"][1]["entries"] == [
-        {"time": "14:05", "end": None, "text": "Deployed [[portal]].", "links": ["portal"]},
-        {"time": "14:05", "end": None, "text": "Renewed [[acme]].", "links": ["acme"]},
+        {
+            "time": "14:05",
+            "end": None,
+            "text": "Deployed [[portal]]. (support-bot)",
+            "links": ["portal"],
+        },
+        {
+            "time": "14:05",
+            "end": None,
+            "text": "Renewed [[acme]]. (support-bot)",
+            "links": ["acme"],
+        },
     ]
 
     about = service.get_timeline("2026-12-01", "2026-12-31", about="acme")
     assert [entry["text"] for day in about["days"] for entry in day["entries"]] == [
-        "Called [[acme]].",
-        "Renewed [[acme]].",
+        "Called [[acme]]. (support-bot)",
+        "Renewed [[acme]]. (support-bot)",
     ]
 
     limited = service.get_timeline("2026-12-01", "2026-12-31", limit=2)
@@ -576,3 +589,17 @@ def test_a_note_can_declare_a_persona_and_be_found_by_it(service: BrainService, 
     assert codes(exc) == ["invalid-field-value"]
     with pytest.raises(BadRequestError, match="invalid persona"):
         service.find_notes("pricing", persona="two\nlines")
+
+
+def test_a_type_with_a_fixed_file_only_takes_its_own_id(
+    service: BrainService, owner: Agent, base_root: Path
+):
+    # A note of type index with another id used to be written over index.md.
+    service.write_note(owner, "index", "index", "# Base\n\nThe entry point.")
+    index_before = (base_root / "index.md").read_text(encoding="utf-8")
+
+    with pytest.raises(InvalidContentError) as exc:
+        service.write_note(owner, "loose-notes", "index", "# Loose notes\n\nA list.")
+
+    assert codes(exc) == ["fixed-file-id"]
+    assert (base_root / "index.md").read_text(encoding="utf-8") == index_before
