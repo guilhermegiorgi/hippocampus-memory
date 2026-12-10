@@ -152,19 +152,28 @@ def build_mcp(
         note_type: str | None = None,
         limit: int = 20,
         persona: str | None = None,
+        meaning: bool = False,
     ) -> dict[str, Any]:
-        """Search the base for words, in ids, titles, aliases and bodies.
+        """Search the base for words, in ids, titles, aliases and bodies, or by meaning.
+
+        Search by words first when you know a name, an id or a term the note uses. Set
+        `meaning` when you are asking a question in your own words, or when the words found
+        nothing: it ranks the notes by how close they are to what the query means, so
+        "was the database left open?" finds a note about an exposed Postgres port.
 
         Args:
-            query: The words to search for. Accent differences are ignored.
+            query: The words to search for, or the question when `meaning` is set.
             note_type: Restrict the search to one type, such as "decision" or "workstream".
             limit: The most hits to return.
             persona: Keep only the notes that declare this persona, as an exact match.
+            meaning: Rank by meaning instead of by words. Without an embedding service the
+                search falls back to the words, and `fallback` says why.
 
         Returns:
             The hits, most relevant first, each with its id, type, title, path and a snippet.
+            By meaning, the snippet is the passage that matched best and `mode` is "meaning".
         """
-        return perform(lambda: service.find_notes(query, note_type, limit, persona))
+        return perform(lambda: service.find_notes(query, note_type, limit, persona, meaning))
 
     @mcp.tool(annotations=_READ_ONLY)
     def read_note(note_id: str) -> dict[str, Any]:

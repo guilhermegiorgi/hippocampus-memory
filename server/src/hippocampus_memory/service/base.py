@@ -34,6 +34,7 @@ from ..storage.changes import Change, ChangeLog
 from ..storage.embeddings import Embedder
 from ..storage.git import GitBackend
 from ..storage.inbox import InboxStore
+from ..storage.note_vectors import NoteVectorStore
 from ..storage.presence import PresenceStore
 from ..storage.search import NoteMeta, SearchIndex
 from ..storage.vectors import VectorStore
@@ -115,6 +116,7 @@ class ServiceCore:
         inbox: InboxStore | None = None,
         changes: ChangeLog | None = None,
         vectors: VectorStore | None = None,
+        note_vectors: NoteVectorStore | None = None,
         embedder: Embedder | None = None,
         declared_agents: Sequence[Agent] = (),
         clock: Clock | None = None,
@@ -134,6 +136,10 @@ class ServiceCore:
         #: The chunks of the ingested documents. They are not part of the base
         #: either: they live in their own file, outside the graph and the backup.
         self.vectors = vectors if vectors is not None else VectorStore()
+        #: The vectors of the notes, for a search by meaning. Derived from the
+        #: base, so they can be deleted and rebuilt.
+        self.note_vectors = note_vectors if note_vectors is not None else NoteVectorStore()
+        self._refreshing_notes = threading.Lock()
         #: Which sessions are working right now. The only state of the service
         #: that is never written down: it lives in memory and expires by itself.
         self.presence = PresenceStore()
@@ -174,6 +180,7 @@ class ServiceCore:
         embedding provider.
         """
         self.vectors.close()
+        self.note_vectors.close()
         closing = getattr(self.embedder, "close", None)
         if callable(closing):
             closing()

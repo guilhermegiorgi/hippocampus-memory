@@ -468,7 +468,7 @@ The operations are the same over REST and over MCP.
 |---|---|---|---|
 | Get what to read first | `GET /v1/context?task=` | `get_context` | everyone |
 | Resume a project or workstream | `GET /v1/projects/{project_id}/context?limit=5` | `get_project_context` | everyone |
-| Search by words | `GET /v1/notes/search?q=&persona=` | `find_notes` | everyone |
+| Search by words or by meaning | `GET /v1/notes/search?q=&persona=&meaning=` | `find_notes` | everyone |
 | Read a note | `GET /v1/notes/{id}` | `read_note` | everyone |
 | Follow links in both directions | `GET /v1/notes/{id}/links` | `get_links` | everyone |
 | See the notes and links as a graph | `GET /v1/graph?note=&depth=&type=` | `get_graph` | everyone |
@@ -721,6 +721,30 @@ Text that looks like a credential is refused before anything is sent, because
 ingesting a document hands it to an outside service. The key itself is read from
 the environment, travels in a header, and never appears in the base, in a note,
 in an error message or in a log.
+
+### Finding notes by meaning
+
+With an embedding service configured, the notes can also be found by meaning:
+`find_notes` with `meaning=true` (`GET /v1/notes/search?q=&meaning=true`) ranks
+the notes by how close they are to what the query means, so a question asked in
+other words than the note uses still finds it. The snippet of each hit is the
+passage that matched best, and the score is its cosine similarity. `type` and
+`persona` narrow the search as they do by words. Without an embedding service,
+or when it fails, the search falls back to the words and `fallback` says why.
+
+The vectors of the notes are **derived**, like the search index. They live in
+`note-vectors.sqlite3`, beside the file of documents, and can be deleted at any
+time: the service embeds the notes again. No write waits for them. A worker,
+started with the service when an embedding service is configured, brings them
+up to date a few seconds after each commit, and every ten minutes looks for
+changes it was not told about, such as files merged from the remote. It compares
+a digest of each note with the one stored with its vectors and sends only the
+notes that changed. A new provider or model empties the file and embeds every
+note again. A note that looks like it holds a credential is never sent.
+
+The whole text of every note goes to the embedding service, as the chunks of a
+document do. A deployment that must keep its notes on its own machine points
+`HIPPOCAMPUS_EMBEDDING_URL` at a local server.
 
 ### The graph
 

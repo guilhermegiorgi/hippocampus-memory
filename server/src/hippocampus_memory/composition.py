@@ -21,6 +21,7 @@ from .storage.changes import ChangeLog
 from .storage.embeddings import Embedder, HttpEmbedder, provider_named
 from .storage.git import CliGit, GitBackend
 from .storage.inbox import InboxStore
+from .storage.note_vectors import NoteVectorStore
 from .storage.remote import OUTSIDE_AUTHOR_ID, OUTSIDE_MESSAGE, RemoteGit
 from .storage.search import SearchIndex
 from .storage.vectors import VectorStore
@@ -74,6 +75,7 @@ def build_service(
     try:
         git: GitBackend = CliGit.open(base.root, mode=settings.git_mode)
         vectors = VectorStore(settings.vectors_store_path)
+        note_vectors = NoteVectorStore(settings.note_vectors_store_path)
     except StorageError:
         index.close()
         raise
@@ -85,6 +87,7 @@ def build_service(
         inbox=inbox,
         changes=changes,
         vectors=vectors,
+        note_vectors=note_vectors,
         embedder=build_embedder(settings),
         declared_agents=declared_agents,
     )
