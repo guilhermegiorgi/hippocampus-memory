@@ -344,6 +344,7 @@ class HandoffResponse(_Model):
     """The handoff as it was written."""
 
     path: str
+    scope: str | None = None
     commit: str | None = None
 
 
@@ -742,7 +743,19 @@ class ContextResponse(_Model):
     )
     rules: str = Field(description="The short rules every agent follows, as a loop of six steps.")
     index: str | None = Field(default=None, description="The text of index.md, after its header.")
-    handoff: str | None = Field(default=None, description="The current handoff, if any.")
+    handoff: str | None = Field(
+        default=None,
+        description="The handoff of the session's project, or of the whole base when the"
+        " session declares no project.",
+    )
+    handoff_scope: str | None = Field(
+        default=None, description="The project whose handoff `handoff` is, if any."
+    )
+    handoff_without_project: str | None = Field(
+        default=None,
+        description="With a project declared, the handoff of the whole base, which may be"
+        " another project's.",
+    )
     active_workstreams: list[WorkstreamSummary]
     open_tasks: list[TaskSummary] = Field(
         default_factory=list, description="Unfinished tasks assigned to the agent."

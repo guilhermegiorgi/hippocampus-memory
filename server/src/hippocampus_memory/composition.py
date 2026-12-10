@@ -14,6 +14,7 @@ from .config import Settings
 from .domain.errors import StorageError
 from .domain.identity import Agent
 from .domain.layout import TYPES_FILENAME
+from .rules.scope import HANDOFFS_FOLDER
 from .service import BrainService
 from .storage.agents import AgentRegistry
 from .storage.base import BrainBase
@@ -27,7 +28,7 @@ from .storage.search import SearchIndex
 from .storage.vectors import VectorStore
 
 #: Files at the root of a base that are part of its content.
-_ROOT_FILES = ("handoff.md", "AGENTS.md", "CLAUDE.md", TYPES_FILENAME)
+_ROOT_FILES = ("handoff.md", HANDOFFS_FOLDER, "AGENTS.md", "CLAUDE.md", TYPES_FILENAME)
 
 
 def build_embedder(settings: Settings) -> Embedder | None:

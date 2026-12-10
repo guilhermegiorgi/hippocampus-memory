@@ -356,7 +356,10 @@ def build_mcp(
     def set_handoff(content: str) -> dict[str, Any]:
         """Write the session handoff: what the next session needs to continue the work.
 
-        Hold in it only what is not yet in a note. Call it before a session ends.
+        Hold in it only what is not yet in a note. Call it before a session ends. The
+        handoff belongs to the project your session declared, and replaces only the
+        previous handoff of that project; `get_context` gives it back to the next session
+        of the same project. Without a project, it is the handoff of the whole base.
 
         Args:
             content: The handoff, in Markdown. Links must point to existing notes.
@@ -364,7 +367,7 @@ def build_mcp(
         Returns:
             The path written and the git commit, if any.
         """
-        return perform(lambda: service.set_handoff(identity.current(), content))
+        return perform(lambda: service.set_handoff(identity.current(), content, identity.scope()))
 
     @mcp.tool(annotations=_READ_ONLY)
     def list_agents() -> dict[str, Any]:
