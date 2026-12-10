@@ -170,10 +170,34 @@ def test_a_failing_embedding_service_falls_back_to_the_words(meaning, owner):
     assert ids(answer) == ["field-work"]
 
 
-def test_the_search_by_words_is_unchanged(meaning, owner):
+def test_by_default_words_and_meaning_are_searched_together(meaning, owner):
+    meaning.write_note(owner, "field-work", "fact", FIELD)
+    meaning.write_note(owner, "supplier-deal", "decision", DEAL)
+    # Shares the word "yearly" with the query but nothing of its meaning.
+    meaning.write_note(owner, "yearly-review", "fact", "# Yearly review\n\nA yearly meeting.")
+    meaning.refresh_note_vectors()
+
+    answer = meaning.find_notes("yearly renew of the contract")
+
+    assert answer["mode"] == "hybrid"
+    found = ids(answer)
+    # Found by its words only, and by its meaning only: both come back.
+    assert "yearly-review" in found and "supplier-deal" in found
+    assert found[0] == "supplier-deal"
+
+
+def test_a_note_named_by_the_query_stays_first(meaning, owner):
+    meaning.write_note(owner, "field-work", "fact", FIELD)
+    meaning.write_note(owner, "supplier-deal", "decision", DEAL)
+    meaning.refresh_note_vectors()
+
+    assert ids(meaning.find_notes("field-work"))[0] == "field-work"
+
+
+def test_words_only_never_reaches_the_embedding_service(meaning, owner):
     meaning.write_note(owner, "field-work", "fact", FIELD)
 
-    answer = meaning.find_notes("harvest")
+    answer = meaning.find_notes("harvest", meaning=False)
 
     assert "mode" not in answer
     assert meaning.embedder.calls == []

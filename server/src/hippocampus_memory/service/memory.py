@@ -26,7 +26,7 @@ from ..rules.lint import lint_base
 from ..rules.scope import GENERAL_HANDOFF, handoff_path, normalize_scope
 from ..rules.tasks import assignee_of
 from ..rules.titles import exceptions_from, title_issues
-from ..rules.validation import validate_note, validate_text
+from ..rules.validation import Issue, validate_note, validate_text
 from .base import DAY_TARGETS, _parse_day
 from .tasks import TaskOperations
 
@@ -305,7 +305,10 @@ class MemoryOperations(TaskOperations):
             change={"kind": "entry", "changed_id": date.isoformat(), "title": text},
             entry=entry,
         )
-        result["author"] = author
+        # The entry is the caller's; the file of the day keeps the agent that
+        # opened it, which is a different thing and is said apart.
+        result["author"] = agent.id
+        result["day_author"] = author
         return result
 
     def write_note(
@@ -316,8 +319,15 @@ class MemoryOperations(TaskOperations):
         body: str,
         aliases: Collection[str] = (),
         fields: Mapping[str, Any] | None = None,
+        expected_version: str | None = None,
     ) -> dict[str, Any]:
         """Create or replace a whole note.
+
+        ``expected_version`` is the ``version`` of the note as the agent read
+        it. When the note changed since, the write is refused with a conflict
+        that gives the current version, instead of erasing what another agent
+        wrote meanwhile. An empty text means the note must not exist yet.
+        Replacing a note without it still works, with a warning.
 
         The file is placed by the note's type, so an agent never chooses a
         folder. ``body`` is the Markdown after the frontmatter and must start
@@ -366,6 +376,16 @@ class MemoryOperations(TaskOperations):
                     raise InvalidContentError(
                         "the write was rejected because it breaks a rule of the base",
                         details=task_issues,
+                    )
+            if expected_version is not None:
+                current = existing.version if existing is not None else ""
+                if expected_version.strip() != current:
+                    raise ConflictError(
+                        f"{note_id!r} changed since it was read: expected version"
+                        f" {expected_version.strip() or '(none: a new note)'!r}, current"
+                        f" {current or '(none: the note does not exist)'!r}. Read it again,"
+                        " merge your change with what is there now, and write it with the"
+                        " current version; or add to it with append_entry"
                     )
             if existing is not None and not Permissions.may_replace_note(agent, existing):
                 raise PermissionDeniedError(
@@ -416,6 +436,16 @@ class MemoryOperations(TaskOperations):
                 if note_type == "workstream"
                 else []
             )
+            if existing is not None and expected_version is None:
+                warnings.append(
+                    Issue(
+                        "unchecked-replace",
+                        "the note was replaced without expected_version, so a change another"
+                        " agent made since you read it would have been erased. Pass the"
+                        " version returned by read_note",
+                        severity="warning",
+                    )
+                )
             return {
                 "note": written.to_dict(),
                 "commit": result["commit"],
