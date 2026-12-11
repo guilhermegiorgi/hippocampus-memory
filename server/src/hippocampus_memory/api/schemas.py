@@ -234,6 +234,10 @@ class TaskSummary(BaseModel):
         " recorded: use opened then.",
     )
     closed: str | None = Field(default=None, description="When the task was finished, if it was.")
+    triaged: str | None = Field(
+        default=None,
+        description="The day the finished task was reviewed for triage, if it was.",
+    )
     updated: str | None = Field(default=None, description="Last change, 'YYYY-MM-DD HH:MM'.")
 
 
@@ -464,6 +468,11 @@ class TaskUpdateRequest(_Model):
         default=None,
         description="Set the task aside until this day, YYYY-MM-DD: today or later. An empty"
         " text removes it. Finishing the task removes it too.",
+    )
+    triaged: str | None = Field(
+        default=None,
+        description="Day the finished task was reviewed for triage, YYYY-MM-DD: it silences the"
+        " task-triage lint. Only on a task that is done. An empty text removes it.",
     )
     note: str | None = Field(
         default=None,

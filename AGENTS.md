@@ -256,7 +256,7 @@ Uma base que só cresce deixa de ser confiável. Estas operações a mantêm pre
 | Uma frente acumulou mais de cinco blocos de estado | Os mais antigos são resumidos em uma linha por bloco, com o link para os dias em que aconteceram. O bloco mais recente fica inteiro. |
 | Uma frente terminou | Vai para `completed/`, recebe o bloco final e a linha `Outcome`. |
 | Uma tarefa terminou ou foi abandonada | Fica em `tasks/` com `status: done` ou `dropped`, a data de fechamento e o bullet que diz por quê. Ela não é apagada: é o histórico de quem fez o quê. |
-| Uma tarefa está `done` há mais de sete dias | Entra na triagem da curadoria. Se houver material operacional para condensar, preserve o original em um arquivo acessível e deixe na tarefa uma referência datada. Mantenha o ID, o estado, o responsável e o registro da entrega. |
+| Uma tarefa está `done` há mais de sete dias | Entra na triagem da curadoria. Se houver material operacional para condensar, preserve o original em um arquivo acessível e deixe na tarefa uma referência datada. Mantenha o ID, o estado, o responsável e o registro da entrega. Feita a triagem, registre o dia em `triaged`. |
 | Uma frente terminou com tarefas em aberto | As tarefas são fechadas ou passam para outra frente. A verificação da base aponta as que ficaram para trás. |
 | Um caso se resolveu | Fica em `cases/` com `status: resolved` e aponta para a lição que deixou. |
 | Chega conteúdo de fora (uma sessão de agente, um commit, um documento) | Quem importa registra só o que é datado: uma nota de conversa que resume a sessão e os itens do diário. O conteúdo em si fica onde está e é citado pelo seu identificador. Decisão e preferência não nascem de uma importação; nascem de uma proposta aceita. |

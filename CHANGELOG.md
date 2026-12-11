@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.3.1 (2026-12-11)
+
+### Added
+
+- A finished task records the day it was triaged: `update_task` with
+  `triaged`. The `task-triage` lint leaves it alone from then on, unless the
+  task is reopened and closed again after that day. Until now the warning only
+  went away when the body fell under 1 KB, so a task already reviewed, whose
+  shortest summary was larger, stayed on the list for good (#41).
+
 ## 0.3.0 (2026-12-10)
 
 ### Added

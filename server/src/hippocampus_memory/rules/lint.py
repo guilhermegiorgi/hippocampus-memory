@@ -185,6 +185,10 @@ def _old_large_finished_tasks(
         closed = str(note.frontmatter.get("closed") or "").strip()
         if not closed or not is_date(closed):
             continue
+        triaged = str(note.frontmatter.get("triaged") or "").strip()
+        if is_date(triaged) and triaged >= closed:
+            # Reviewed after it was closed: the triage is done.
+            continue
         age = (today - dt.date.fromisoformat(closed)).days
         body_bytes = len(note.body.encode("utf-8"))
         if age > TASK_TRIAGE_DAYS and body_bytes > TASK_TRIAGE_BODY_BYTES:
@@ -192,7 +196,8 @@ def _old_large_finished_tasks(
                 Issue(
                     "task-triage",
                     f"the task was closed on {closed} and its body has {body_bytes} bytes;"
-                    " review it for triage while preserving its delivery reference",
+                    " review it for triage while preserving its delivery reference,"
+                    " then record the day with update_task(triaged=...)",
                     None,
                     meta.relative_path,
                 )
