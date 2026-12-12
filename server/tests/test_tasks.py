@@ -51,6 +51,7 @@ def test_a_task_is_created_open_with_the_fields_a_board_reads(service: BrainServ
         "opened": "2026-12-03",
         "opened_at": STAMP,
         "closed": None,
+        "triaged": None,
         "updated": STAMP,
     }
     assert created["commit"]
@@ -301,9 +302,7 @@ def test_the_linter_reports_a_task_that_disagrees_with_its_state(
     assert any("workstream [[renewal]] is completed" in message for message in messages)
 
 
-def test_the_linter_warns_about_an_old_large_finished_task(
-    service: BrainService, base_root: Path
-):
+def test_the_linter_warns_about_an_old_large_finished_task(service: BrainService, base_root: Path):
     body = "# Old task\n\n" + ("Operational log. " * 80)
     tasks_dir = base_root / "workstreams" / "tasks"
     tasks_dir.mkdir(parents=True)
@@ -315,16 +314,14 @@ def test_the_linter_warns_about_an_old_large_finished_task(
         "aliases: []\n"
         "author: guilherme\n"
         "closed: 2026-11-20\n"
-        "---\n"
-        + body,
+        "---\n" + body,
         encoding="utf-8",
     )
 
     issues = service.lint()["issues"]
 
     assert any(
-        issue["code"] == "task-triage"
-        and issue["path"] == "workstreams/tasks/old-task.md"
+        issue["code"] == "task-triage" and issue["path"] == "workstreams/tasks/old-task.md"
         for issue in issues
     )
 
@@ -347,12 +344,65 @@ def test_the_linter_keeps_recent_or_short_finished_tasks_out_of_triage(
             "aliases: []\n"
             "author: guilherme\n"
             f"closed: {closed}\n"
-            "---\n"
-            + body,
+            "---\n" + body,
             encoding="utf-8",
         )
 
     assert not any(issue["code"] == "task-triage" for issue in service.lint()["issues"])
+
+
+def _old_large_task(base_root: Path, closed: str = "2026-11-20") -> None:
+    tasks_dir = base_root / "workstreams" / "tasks"
+    tasks_dir.mkdir(parents=True, exist_ok=True)
+    (tasks_dir / "old-task.md").write_text(
+        "---\nid: old-task\ntype: task\nstatus: done\naliases: []\n"
+        f"author: guilherme\nassignee: guilherme\nclosed: {closed}\n---\n"
+        "# Old task\n\n" + ("Operational log. " * 80),
+        encoding="utf-8",
+    )
+
+
+def _triage_flagged(service: BrainService) -> bool:
+    return any(issue["code"] == "task-triage" for issue in service.lint()["issues"])
+
+
+def test_a_triaged_task_leaves_the_triage_list(
+    service: BrainService, owner: Agent, base_root: Path
+):
+    _old_large_task(base_root)
+    assert _triage_flagged(service)
+
+    answer = service.update_task(owner, "old-task", triaged="2026-12-01")
+
+    assert answer["task"]["triaged"] == "2026-12-01"
+    assert "triaged: none → 2026-12-01" in answer["entry"]
+    assert not _triage_flagged(service)
+
+
+def test_a_triage_older_than_the_closing_day_does_not_count(service: BrainService, base_root: Path):
+    # Triaged, then reopened and closed again: the triage was of another task.
+    _old_large_task(base_root, closed="2026-11-20")
+    path = base_root / "workstreams" / "tasks" / "old-task.md"
+    path.write_text(
+        path.read_text(encoding="utf-8").replace(
+            "closed: 2026-11-20", "closed: 2026-11-20\ntriaged: 2026-11-10"
+        ),
+        encoding="utf-8",
+    )
+
+    assert _triage_flagged(service)
+
+
+def test_only_a_done_task_is_triaged_and_never_in_the_future(
+    service: BrainService, owner: Agent, base_root: Path
+):
+    _old_large_task(base_root)
+    with pytest.raises(BadRequestError, match="has not come yet"):
+        service.update_task(owner, "old-task", triaged="2099-01-01")
+    with pytest.raises(BadRequestError, match="invalid triaged"):
+        service.update_task(owner, "old-task", triaged="ontem")
+    with pytest.raises(BadRequestError, match="only a task that is done"):
+        service.update_task(owner, "old-task", status="open", triaged="2026-12-01")
 
 
 # -- Over REST ---------------------------------------------------------------

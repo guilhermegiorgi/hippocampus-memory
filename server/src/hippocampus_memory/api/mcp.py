@@ -752,6 +752,7 @@ def build_mcp(
         persona: str | None = None,
         scope: str | None = None,
         defer_until: str | None = None,
+        triaged: str | None = None,
     ) -> dict[str, Any]:
         """Change the status, assignee, due date, deferral, persona or project of a task,
         or add a note to it.
@@ -779,6 +780,9 @@ def build_mcp(
                 working on it.
             defer_until: Set the task aside until this day, as YYYY-MM-DD: today or later.
                 An empty text removes it. Finishing the task removes it too.
+            triaged: The day a finished task was reviewed for triage, as YYYY-MM-DD: today
+                or earlier, and only on a task that is done. It silences the `task-triage`
+                lint until the task is reopened and closed again. An empty text removes it.
 
         Returns:
             The task as written, the dated entry added to it and the git commit, if any.
@@ -794,6 +798,7 @@ def build_mcp(
                 persona=persona,
                 scope=scope,
                 defer_until=defer_until,
+                triaged=triaged,
             )
         )
 

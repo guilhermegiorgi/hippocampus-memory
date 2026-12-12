@@ -241,6 +241,7 @@ class TaskOperations(ServiceCore):
         persona: str | None = None,
         scope: str | None = None,
         defer_until: str | None = None,
+        triaged: str | None = None,
     ) -> dict[str, Any]:
         """Change the status, assignee, due date, persona or project of a task, or add a note.
 
@@ -255,6 +256,12 @@ class TaskOperations(ServiceCore):
         ``defer_until`` sets a task aside until a day that has not passed. A task
         that is finished is no longer deferred: the field goes with it, since a
         date on a closed task would only bring it back into view by mistake.
+
+        ``triaged`` records the day a finished task was reviewed for triage, so
+        the ``task-triage`` lint stops pointing at it. It is refused on a task
+        that is not done, and on a day still to come; reopening the task and
+        closing it again brings the warning back, since the triage was of the
+        task as it was then.
 
         ``scope`` is the project the task belongs to. It is the only way to
         address a task that already exists, since the project it inherits from
@@ -335,6 +342,14 @@ class TaskOperations(ServiceCore):
                     changes.append(f"persona: {task.persona or 'none'} → {new_persona or 'none'}")
             fields["persona"] = new_persona
 
+            old_triaged = _field(task, "triaged")
+            new_triaged = old_triaged
+            if triaged is not None:
+                new_triaged = self._check_triaged(triaged, new_status, now)
+                if new_triaged != old_triaged:
+                    changes.append(f"triaged: {old_triaged or 'none'} → {new_triaged or 'none'}")
+            fields["triaged"] = new_triaged
+
             if scope is not None:
                 # Only when the call says so: `fields` carries the frontmatter
                 # as it was written, and a scope set by hand may be a list,
@@ -349,7 +364,7 @@ class TaskOperations(ServiceCore):
             if not changes and not note_text:
                 raise BadRequestError(
                     "nothing to change: give a status, an assignee, a due date, a deferral,"
-                    " a persona, a project or a note"
+                    " a persona, a project, a triage day or a note"
                 )
             entry_text = "; ".join(changes) + (f" — {note_text}" if note_text else "")
             self._reject(validate_text(entry_text, self._known_ids(), self.limits.max_entry_bytes))
@@ -603,6 +618,7 @@ class TaskOperations(ServiceCore):
             "opened": _field(note, "opened"),
             "opened_at": _field(note, "opened_at"),
             "closed": _field(note, "closed"),
+            "triaged": _field(note, "triaged"),
             "updated": _field(note, "updated"),
         }
 
@@ -737,6 +753,20 @@ class TaskOperations(ServiceCore):
                 f"defer_until {day} has already passed: give today or a later day,"
                 " or an empty text to remove it"
             )
+        return day
+
+    @staticmethod
+    def _check_triaged(value: str, status: str, now: dt.datetime) -> str | None:
+        """Return a valid day of triage, or ``None`` to remove it."""
+        if not str(value).strip():
+            return None
+        day = str(value).strip()
+        if not is_date(day):
+            raise BadRequestError(f"invalid triaged {value!r}: use YYYY-MM-DD")
+        if day > now.date().isoformat():
+            raise BadRequestError(f"triaged {day} has not come yet: give today or an earlier day")
+        if status != "done":
+            raise BadRequestError(f"only a task that is done is triaged; this one is {status!r}")
         return day
 
     @staticmethod
