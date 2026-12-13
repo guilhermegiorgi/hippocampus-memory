@@ -66,6 +66,8 @@ One token may run several sessions at once, one per project. A listing then spli
 returns: the main list is the work of your project and the work that names none, and
 `other_scopes` is the work of the same agent in another project. Read `other_scopes` if you need
 to, but never take it as your own, and never answer for the session it belongs to.
+Two sessions of one agent on the same project may also declare a session of their own; a message
+addressed to another of them then comes in `other_sessions`, which is not yours either.
 To reach another agent about something urgent that cannot wait, use `send_message`; read your own
 messages with `list_inbox` and `mark_messages_read`. A message is not a note and stays out of the
 base: anything that should last goes in a note, an entry or a task.
@@ -408,7 +410,9 @@ def build_mcp(
     # -- Inbox ---------------------------------------------------------------------
 
     @mcp.tool(annotations=_APPEND_ONLY)
-    def send_message(to: str, body: str, scope: str | None = None) -> dict[str, Any]:
+    def send_message(
+        to: str, body: str, scope: str | None = None, session: str | None = None
+    ) -> dict[str, Any]:
         """Send a direct message to another agent, for urgent coordination that cannot wait.
 
         Use it for one-off coordination: a warning, a request to stop, a question that blocks
@@ -423,11 +427,14 @@ def build_mcp(
             scope: The project the message is about, as a path, when the receiving agent runs
                 several sessions at once and only one of them should see it first. Say it on
                 purpose: your project is not the reader's.
+            session: The session of the receiving agent the message is for, as `get_presence`
+                shows it in `key`, when several sessions of that agent work on the same
+                project. Only that session sees it first. Leave it out to reach them all.
 
         Returns:
             The message, with its id and the time it was sent.
         """
-        return perform(lambda: service.send_message(identity.current(), to, body, scope))
+        return perform(lambda: service.send_message(identity.current(), to, body, scope, session))
 
     @mcp.tool(annotations=_IDEMPOTENT)
     def ingest_document(
@@ -527,10 +534,14 @@ def build_mcp(
             limit: Most messages to return.
 
         Returns:
-            The messages, oldest first, and how many are unread.
+            The messages, oldest first, and how many are unread. When your connection declares
+            a session, `other_sessions` holds the messages addressed to another session of
+            yours: read them if you need to, but they are not yours to act on.
         """
         return perform(
-            lambda: service.list_inbox(identity.current(), status, limit, identity.scope())
+            lambda: service.list_inbox(
+                identity.current(), status, limit, identity.scope(), identity.session()
+            )
         )
 
     @mcp.tool(annotations=_READ_ONLY)
@@ -597,7 +608,9 @@ def build_mcp(
             The ids that were marked and how many messages are still unread.
         """
         return perform(
-            lambda: service.mark_messages_read(identity.current(), ids, identity.scope())
+            lambda: service.mark_messages_read(
+                identity.current(), ids, identity.scope(), identity.session()
+            )
         )
 
     # -- Recorded procedures -------------------------------------------------------

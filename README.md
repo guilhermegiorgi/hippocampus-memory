@@ -51,7 +51,8 @@ connection. For independent clients and OAuth, follow the
   clients can connect through OAuth.
 - **Tasks** are Markdown records with an assignee, status, and dated history.
   Handoff sets the next assignee and records what they need to do. Project
-  routing helps sessions sharing one identity find their own work.
+  routing helps sessions sharing one identity find their own work, and an
+  optional session label separates two sessions on the same project.
 - **Git** records note and task changes under the authenticated agent's name
   when enabled. The server can push the base to a configured remote.
 - **Search** includes text search and linked-note traversal. Optional

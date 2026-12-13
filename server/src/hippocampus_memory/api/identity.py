@@ -24,6 +24,7 @@ from ..domain.errors import AuthenticationError
 from ..domain.identity import new_token
 from ..rules.auth import Agent, TokenStore
 from ..rules.scope import normalize_scope
+from ..rules.session import normalize_session
 
 #: The application wrapped by the middleware, called as ``app(scope, receive, send)``.
 _Authorizes = Callable[[dict[str, Any], Any, Any], Awaitable[None]]
@@ -46,6 +47,14 @@ _current_persona: ContextVar[str | None] = ContextVar("hippocampus_current_perso
 SCOPE_HEADER = "X-Hippocampus-Scope"
 
 _current_scope: ContextVar[str | None] = ContextVar("hippocampus_current_scope", default=None)
+
+#: Header through which a connection says which of its agent's sessions it is,
+#: when two sessions of one agent work on the same project and the scope does
+#: not tell them apart. Optional: a connection without it is served as before.
+#: Declared and never checked, like the scope: it routes, it does not authorize.
+SESSION_HEADER = "X-Hippocampus-Session"
+
+_current_session: ContextVar[str | None] = ContextVar("hippocampus_current_session", default=None)
 
 _WWW_AUTHENTICATE = 'Bearer realm="hippocampus"'
 
@@ -80,6 +89,16 @@ def declaring_scope(scope: str | None) -> Iterator[None]:
 
 
 @contextlib.contextmanager
+def declaring_session(session: str | None) -> Iterator[None]:
+    """Run the code inside the block with ``session`` declared for the connection."""
+    token = _current_session.set(normalize_session(session))
+    try:
+        yield
+    finally:
+        _current_session.reset(token)
+
+
+@contextlib.contextmanager
 def declaring_persona(persona: str | None) -> Iterator[None]:
     """Run the code inside the block with ``persona`` declared for the connection.
 
@@ -97,11 +116,13 @@ def declaring_persona(persona: str | None) -> Iterator[None]:
 __all__ = [
     "PERSONA_HEADER",
     "SCOPE_HEADER",
+    "SESSION_HEADER",
     "BearerTokenMiddleware",
     "RequestIdentity",
     "acting_as",
     "declaring_persona",
     "declaring_scope",
+    "declaring_session",
     "current_agent",
     "new_token",
 ]
@@ -156,9 +177,11 @@ class BearerTokenMiddleware:
         raw = scope.get("headers", ())
         persona = _current_persona.set(_read_header(raw, PERSONA_HEADER))
         declared = _current_scope.set(normalize_scope(_read_header(raw, SCOPE_HEADER)))
+        session = _current_session.set(normalize_session(_read_header(raw, SESSION_HEADER)))
         try:
             await self.app(scope, receive, send)
         finally:
+            _current_session.reset(session)
             _current_scope.reset(declared)
             _current_persona.reset(persona)
             _current_agent.reset(token)
@@ -257,6 +280,22 @@ class RequestIdentity:
             # Outside an MCP request there are no headers to read.
             return None
         return normalize_scope(headers.get(SCOPE_HEADER.lower()))
+
+    def session(self) -> str | None:
+        """Return the session the connection declared, or ``None``.
+
+        Like the scope, it decides what the connection is shown first, never
+        what it may do.
+        """
+        declared = _current_session.get()
+        if declared is not None:
+            return declared
+        try:
+            headers = get_http_headers(include_all=True)
+        except Exception:
+            # Outside an MCP request there are no headers to read.
+            return None
+        return normalize_session(headers.get(SESSION_HEADER.lower()))
 
     def persona_for(self, given: str | None) -> str | None:
         """Return the persona of a call: what it asked for, or the connection's.

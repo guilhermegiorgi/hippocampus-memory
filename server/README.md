@@ -369,6 +369,34 @@ X-Hippocampus-Scope: /srv/acme
 - **It routes, it does not authorize.** The header is chosen by the client, so
   it proves nothing about who is calling. Permissions stay with the token.
 
+#### Two sessions on the same project
+
+Optional, for whoever runs several sessions of the same agent on one project,
+which the scope cannot tell apart. A connection may name itself with a short
+label of its own choosing — the id of a tab, a terminal, a conversation:
+
+```
+X-Hippocampus-Session: tab-1
+```
+
+- **`send_message` takes `session`**, the label of the recipient's session. The
+  sender finds it in `get_presence`, where it is the session's `key`, so a
+  client that publishes presence uses the same label for both.
+- **`list_inbox` sets apart what is for another session**: a message about this
+  project addressed to another session of the same agent comes in
+  `other_sessions`, not in `messages`. A message addressed to no session is for
+  every session. A message about another project stays in `other_scopes`,
+  whatever its session.
+- **`mark_messages_read` with no ids leaves the other sessions' messages
+  unread**, for the same reason as with the scope.
+- **The feed carries the `session` of a message**, so a poller can route it.
+- **Without the header nothing changes**: the connection sees every message, as
+  before. Like the scope, it routes and never authorizes, and it is not an
+  identity: an agent still cannot write to itself, even to another session.
+- Tasks do not record the session holding them. Presence already says, live,
+  which session is on which task; a session id written into a note would be
+  stale the moment that session closes.
+
 ### Tasks
 
 A task is a note of type `task`, kept in `workstreams/tasks/`. Its `status` is

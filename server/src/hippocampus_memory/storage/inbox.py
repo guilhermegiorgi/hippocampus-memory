@@ -52,6 +52,10 @@ class Message:
     #: The project the message is about, when the sender named one. It decides
     #: which of the recipient's sessions is shown it first, and nothing else.
     scope: str | None = None
+    #: The session of the recipient the message is addressed to, when the
+    #: sender named one. Only that session is shown it first; the others of
+    #: the same agent see it set apart.
+    session: str | None = None
 
     @property
     def is_read(self) -> bool:
@@ -69,6 +73,7 @@ class Message:
             "read": self.is_read,
             "read_at": self.read_at,
             "scope": self.scope,
+            "session": self.session,
         }
 
 
@@ -101,6 +106,8 @@ class InboxStore:
                     read_at=item.get("read_at"),
                     # Messages stored before scopes existed simply have none.
                     scope=item.get("scope"),
+                    # Likewise for sessions.
+                    session=item.get("session"),
                 )
                 for item in data["messages"]
             ]
@@ -140,6 +147,7 @@ class InboxStore:
         keep_read_days: int,
         now: dt.datetime,
         scope: str | None = None,
+        session: str | None = None,
     ) -> Message:
         """Store a new message and return it.
 
@@ -161,6 +169,7 @@ class InboxStore:
                 body=body,
                 created_at=created_at,
                 scope=scope,
+                session=session,
             )
             self._messages.append(message)
             self._save()
