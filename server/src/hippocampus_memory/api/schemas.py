@@ -133,6 +133,24 @@ class AgentRevokedResponse(_Model):
     agent: AgentDetails
 
 
+class SearchPassage(BaseModel):
+    """The part of a note that answers a search."""
+
+    section: str | None = Field(
+        default=None, description="The headings the passage sits under, joined by ' > '."
+    )
+    text: str = Field(description="The passage: a paragraph or a dated entry, at most ~600 chars.")
+    matched: str = Field(
+        description="How it was chosen: `words` (it holds the query's words), `meaning` (the"
+        " part found by meaning) or `start` (none matched, so the definition)."
+    )
+    other_sections: list[str] = Field(
+        default_factory=list,
+        description="Other sections that also hold the query's words: the passage may not be"
+        " the whole answer.",
+    )
+
+
 class SearchHit(BaseModel):
     """One note found by a search."""
 
@@ -142,6 +160,11 @@ class SearchHit(BaseModel):
     title: str
     score: float = Field(description="Relevance. Lower is better; 0 when ranking is unavailable.")
     snippet: str = Field(default="", description="Part of the body around a match.")
+    passage: SearchPassage | None = Field(
+        default=None,
+        description="The passage of the note that answers the query, so the note need not be"
+        " read whole.",
+    )
 
 
 class SearchResponse(BaseModel):

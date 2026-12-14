@@ -759,6 +759,29 @@ ingesting a document hands it to an outside service. The key itself is read from
 the environment, travels in a header, and never appears in the base, in a note,
 in an error message or in a log.
 
+### The passage that answers
+
+Every hit of `find_notes`, in every mode, carries a `passage`: the part of the
+note that answers, so the agent reads the whole note only when that is not
+enough. A long workstream or a task with months of dated entries is the note
+found most often, and reading it whole on every question is what costs context.
+
+- **A passage is one block**: a paragraph, or one top-level list item with what
+  is indented under it. A dated entry is such an item, so a search on a task
+  returns the entry that matters. A block longer than about 600 characters is
+  cut around the first word of the query.
+- **`section`** is the headings the passage sits under, joined by ` > `.
+- **`other_sections`** names the other sections that also hold words of the
+  query: a sign that the passage may not be the whole answer.
+- **`matched`** says how it was chosen: `words` (the block holding most words
+  of the query), `meaning` (a note found by meaning in other words: the part
+  that matched) or `start` (nothing matched, so the definition of the note).
+
+Words are compared by their form. `decisão`, `decisões` and `decisao` are one
+word: the search drops accents and case, and searches each word by its stem
+with the common endings of Portuguese (and a few of English) removed. A stem is
+never shorter than four letters, so short words are searched whole.
+
 ### Finding notes by meaning
 
 With an embedding service configured, the notes are also found by meaning, so a
