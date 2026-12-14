@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from ..domain.notes import Note
+from ..domain.words import fold, stem
 from .base import BrainBase, FileEntry
 
 logger = logging.getLogger(__name__)
@@ -362,6 +363,18 @@ class SearchIndex:
         by_type = {row["type"]: row["total"] for row in rows}
         return {"notes": sum(by_type.values()), "by_type": by_type}
 
+    def bodies(self, relative_paths: Sequence[str]) -> dict[str, str]:
+        """Return the indexed body of each note, by its relative path."""
+        if not relative_paths:
+            return {}
+        marks = ", ".join("?" for _ in relative_paths)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT relative_path, body FROM notes_text WHERE relative_path IN ({marks})",
+                list(relative_paths),
+            ).fetchall()
+        return {row["relative_path"]: row["body"] for row in rows}
+
     def close(self) -> None:
         """Close the database connection."""
         with self._lock:
@@ -409,7 +422,7 @@ class SearchIndex:
         operator: str,
         field: tuple[str, str] | None = None,
     ) -> list[dict[str, Any]]:
-        expression = f" {operator} ".join(f'"{token}"' for token in tokens)
+        expression = f" {operator} ".join(_term(token) for token in tokens)
         sql = """
             SELECT n.id, n.relative_path, n.type, n.title,
                    bm25(notes_fts, 0.0, 5.0, 4.0, 1.0) AS score,
@@ -464,6 +477,19 @@ class SearchIndex:
         with self._lock:
             rows = self._conn.execute(sql, params).fetchall()
         return [_hit(row, 0.0, _substring_snippet(row["body"], tokens)) for row in rows]
+
+
+def _term(token: str) -> str:
+    """Return the full-text term for one word: its stem as a prefix, when it has one.
+
+    ``decisões`` is searched as every word that starts with ``decis``, so the
+    singular, the plural and the word without accents all match. A word with
+    no ending to drop is searched as it is.
+    """
+    root = stem(token)
+    if root != fold(token):
+        return f'"{root}"*'
+    return f'"{token}"'
 
 
 def entry_for_path(note: Note) -> FileEntry:

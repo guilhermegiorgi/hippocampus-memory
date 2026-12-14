@@ -23,6 +23,7 @@ from ..domain.timeutil import clock_time, timestamp, weekday
 from ..rules.auth import CLOSING_STATUSES, Permissions
 from ..rules.digest import RULES_DIGEST
 from ..rules.lint import lint_base
+from ..rules.passages import best_passage
 from ..rules.scope import GENERAL_HANDOFF, handoff_path, normalize_scope
 from ..rules.tasks import assignee_of
 from ..rules.titles import exceptions_from, title_issues
@@ -134,7 +135,24 @@ class MemoryOperations(TaskOperations):
                 self._clamp(limit),
                 ("persona", declared) if declared else None,
             )
+            hits = self._with_passages(hits, query)
         return {"query": query, "type": note_type, "persona": declared, "hits": hits}
+
+    def _with_passages(self, hits: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
+        """Give each hit the passage of its note that answers ``query``.
+
+        Call inside the lock. A hit found by meaning may carry the chunk that
+        matched, under ``_chunk``; it is used when the words of the query are
+        not in the note, and never returned.
+        """
+        bodies = self.index.bodies([hit["path"] for hit in hits])
+        enriched = []
+        for hit in hits:
+            chunk = hit.pop("_chunk", None)
+            body = bodies.get(hit["path"])
+            passage = best_passage(body_without_title(body), query, chunk) if body else None
+            enriched.append({**hit, "passage": passage})
+        return enriched
 
     def read_note(self, note_id: str) -> dict[str, Any]:
         """Return one note by id: frontmatter, body, links and format problems."""

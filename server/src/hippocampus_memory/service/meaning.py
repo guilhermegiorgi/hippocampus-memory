@@ -166,7 +166,9 @@ class MeaningOperations(MemoryOperations):
             "notes_embedded": notes,
         }
         if meaning:
-            return {**answer, "mode": "meaning", "hits": by_meaning[:asked]}
+            with self._lock:
+                hits = self._with_passages(by_meaning[:asked], wanted)
+            return {**answer, "mode": "meaning", "hits": hits}
         # Only the notes that hold every word: a free question would otherwise
         # bring every note that says "the" or "of", and drown the meaning.
         with self._lock:
@@ -178,7 +180,8 @@ class MeaningOperations(MemoryOperations):
                 ("persona", declared) if declared else None,
                 loose=False,
             )
-        return {**answer, "mode": "hybrid", "hits": _merge(by_words, by_meaning, asked, wanted)}
+            hits = self._with_passages(_merge(by_words, by_meaning, asked, wanted), wanted)
+        return {**answer, "mode": "hybrid", "hits": hits}
 
     def _meaning_hits(
         self, wanted: str, note_type: str | None, declared: str | None, asked: int
@@ -214,11 +217,18 @@ class MeaningOperations(MemoryOperations):
                         "title": meta.title,
                         "score": round(hit.score, 6),
                         "snippet": " ".join(hit.text.split())[:_SNIPPET_CHARACTERS],
+                        "_chunk": _without_title(hit.text, meta.title),
                     }
                 )
                 if len(found) >= asked:
                     break
         return found, None
+
+
+def _without_title(chunk: str, title: str) -> str:
+    """Return a stored chunk without the title it was embedded with."""
+    head, _, rest = chunk.partition("\n\n")
+    return rest if head.strip() == title.strip() and rest else chunk
 
 
 #: Damping of the reciprocal rank fusion: the usual value, which keeps one

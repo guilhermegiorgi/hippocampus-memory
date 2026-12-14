@@ -171,7 +171,10 @@ def build_mcp(
                 only, which is exact and never reaches the embedding service.
 
         Returns:
-            The hits, most relevant first, each with its id, type, title, path and a snippet.
+            The hits, most relevant first, each with its id, type, title, path, a snippet and
+            the `passage` that answers: the paragraph or dated entry, the `section` it sits
+            under and the `other_sections` that mention the words too. Read the whole note
+            only when the passage is not enough.
             `mode` says how they were found; `fallback` says why the meaning was not used
             when it was expected.
         """

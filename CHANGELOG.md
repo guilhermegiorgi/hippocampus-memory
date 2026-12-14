@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- Every hit of `find_notes` carries the `passage` that answers: the paragraph
+  or dated entry, the `section` it sits under and the `other_sections` that
+  mention the words too, so the whole note is read only when that is not
+  enough.
+
+### Changed
+
+- The search by words compares words by their form: `decisão`, `decisões` and
+  `decisao` find each other. Each word is searched by its stem, with the common
+  endings of Portuguese and a few of English removed.
+
 ## 0.4.1 (2026-12-14)
 
 ### Fixed
