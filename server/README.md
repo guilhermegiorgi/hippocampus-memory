@@ -512,6 +512,8 @@ The operations are the same over REST and over MCP.
 | Measure orphans, hubs, clusters and broken links | `GET /v1/graph/metrics?top=` | `graph_metrics` | everyone |
 | Read a period of the timeline | `GET /v1/timeline` | `get_timeline` | everyone |
 | Check the whole base | `GET /v1/lint` | `lint` | everyone |
+| List the claims that wait for review | `GET /v1/review?kind=&type=&limit=` | `list_review` | everyone |
+| Confirm, reject or dismiss one claim | `POST /v1/review/{key}` | `resolve_review` | owner, curator |
 | Append a dated entry | `POST /v1/entries` | `append_entry` | everyone |
 | Create or replace a note | `PUT /v1/notes/{id}` | `write_note` | see the roles table |
 | Write the session handoff | `PUT /v1/handoff` | `set_handoff` | everyone |
@@ -808,6 +810,31 @@ note again. A note that looks like it holds a credential is never sent.
 The whole text of every note goes to the embedding service, as the chunks of a
 document do. A deployment that must keep its notes on its own machine points
 `HIPPOCAMPUS_EMBEDDING_URL` at a local server.
+
+### The review queue
+
+Agents mark what they did not see (`(inferred)`, "appears to", `unverified`),
+facts carry the day they were last checked, and two notes that disagree say so
+in `contradicts`. Each is a claim the base is not sure of, and until now it
+stayed in the text and was read later as if it were true. `list_review` gathers
+them, one item per claim, for the owner or the curator to settle:
+
+- **`contradiction`**: a note that declares `contradicts`. Listed first, and
+  settled by a decision of source of truth, not here.
+- **`stale-fact`**: a fact never verified, or verified over 90 days ago.
+- **`inferred`**: a block (a paragraph or a dated entry) holding a mark of
+  inference. The daily notes, the monthly summaries, the conversations and the
+  finished tasks are history and never enter the queue.
+
+`resolve_review(key, action, note)` settles one item with `confirm`, `reject`
+or `dismiss` (the text is not a claim, such as an instruction that says
+"inferred"). It never rewrites the claim: it appends a dated entry to the note,
+`review:<key> confirmed: «…» — <note>`, as the guide asks for a correction to
+another agent's record. Confirming a stale fact also sets its `verified` to
+today. The key is a digest of the note, the kind and the text, and an item
+whose key is already in its note leaves the queue, so the queue keeps no state
+of its own: the base remembers what was reviewed. If the claim is edited, its
+key changes and it comes back to be reviewed again.
 
 ### The graph
 

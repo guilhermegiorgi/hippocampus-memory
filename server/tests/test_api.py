@@ -207,6 +207,8 @@ async def test_the_api_documentation_lists_every_operation(client):
         "/v1/procedures/{procedure_id}",
         "/v1/procedures/{procedure_id}/replay",
         "/v1/projects/{project_id}/context",
+        "/v1/review",
+        "/v1/review/{key}",
         "/v1/tasks",
         "/v1/tasks/{task_id}",
         "/v1/tasks/{task_id}/handoff",
