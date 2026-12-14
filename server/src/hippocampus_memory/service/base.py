@@ -27,6 +27,8 @@ from ..domain.identity import Agent
 from ..domain.notes import Note, render_note, split_frontmatter
 from ..domain.timeutil import UTC, Clock, load_timezone, parse_date, timestamp
 from ..rules.scope import normalize_scope, read_scopes, scope_problem
+from ..rules.secrets import find_secrets
+from ..rules.session import normalize_session, session_problem
 from ..rules.validation import Issue, persona_problem
 from ..storage.agents import AgentRegistry
 from ..storage.base import BrainBase
@@ -318,6 +320,26 @@ class ServiceCore:
         return declared
 
     @staticmethod
+    def _check_session(value: object) -> str | None:
+        """Return the session named by ``value``, or ``None`` when there is none.
+
+        Like a scope, a session is declared and never checked against the
+        world: the service only looks at its shape, and refuses a label that
+        looks like it holds a credential, since it is kept with the message.
+        """
+        if value is None:
+            return None
+        declared = normalize_session(value)
+        if declared is None:
+            return None
+        problem = session_problem(declared)
+        if problem is None and find_secrets(declared):
+            problem = "it looks like it holds a credential; a session is a label, never a secret"
+        if problem is not None:
+            raise BadRequestError(f"invalid session {value!r}: {problem}")
+        return declared
+
+    @staticmethod
     def _check_persona(value: object) -> str | None:
         """Return the persona named by ``value``, or ``None`` when there is none.
 
@@ -448,6 +470,7 @@ class ServiceCore:
         scopes: Sequence[str] = (),
         persona: str | None = None,
         workstream: str | None = None,
+        session: str | None = None,
     ) -> None:
         """Put one accepted write on the feed of changes.
 
@@ -471,6 +494,7 @@ class ServiceCore:
                 scopes=list(scopes),
                 persona=persona,
                 workstream=workstream,
+                session=session,
             )
         )
 

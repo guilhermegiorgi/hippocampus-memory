@@ -7,7 +7,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from hippocampus_memory.api.identity import RequestIdentity, acting_as
+from hippocampus_memory.api.identity import RequestIdentity, acting_as, declaring_session
 from hippocampus_memory.api.mcp import describe_error
 from hippocampus_memory.domain.errors import InvalidContentError
 from hippocampus_memory.rules.auth import Agent
@@ -283,6 +283,25 @@ async def test_the_tools_send_list_and_mark(mcp_client: Client, owner: Agent, co
     with pytest.raises(ToolError, match="not_found"):
         with acting_as(owner):
             await mcp_client.call_tool("send_message", {"to": "ghost", "body": "Hi."})
+
+
+async def test_a_message_reaches_one_session_through_the_mcp_tools(
+    mcp_client: Client, owner: Agent, collaborator: Agent
+):
+    with acting_as(owner):
+        await mcp_client.call_tool(
+            "send_message", {"to": "support-bot", "body": "For tab one.", "session": "tab-1"}
+        )
+
+    with acting_as(collaborator), declaring_session("tab-2"):
+        other = payload(await mcp_client.call_tool("list_inbox", {}))
+        await mcp_client.call_tool("mark_messages_read", {})
+    with acting_as(collaborator), declaring_session("tab-1"):
+        mine = payload(await mcp_client.call_tool("list_inbox", {}))
+
+    assert other["messages"] == []
+    assert [m["body"] for m in other["other_sessions"]] == ["For tab one."]
+    assert [m["body"] for m in mine["messages"]] == ["For tab one."]
 
 
 async def test_notes_and_tasks_take_a_persona_through_the_mcp_tools(

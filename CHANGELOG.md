@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-12-13)
+
+### Added
+
+- An optional session per connection, for whoever runs several sessions of the
+  same agent on one project: the `X-Hippocampus-Session` header names the
+  connection, `send_message` takes `session` to address one of the recipient's
+  sessions (its `key` in `get_presence`), and `list_inbox` puts what is for
+  another session in `other_sessions`. `mark_messages_read` without ids leaves
+  those unread, and the feed carries the `session` of a message. A connection
+  without the header is served exactly as before.
+
 ## 0.3.1 (2026-12-11)
 
 ### Added

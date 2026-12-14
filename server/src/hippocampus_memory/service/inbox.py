@@ -24,6 +24,8 @@ from ..domain.errors import (
 from ..rules.auth import Agent, Role
 from ..rules.scope import matches_any, normalize_scope
 from ..rules.secrets import find_secrets
+from ..rules.session import normalize_session, sessions_match
+from ..storage.inbox import Message
 from .memory import MemoryOperations
 
 #: Largest accepted size of a message, in characters.
@@ -51,8 +53,27 @@ class InboxOperations(MemoryOperations):
         record = self.agents.get(agent_id)
         return record is not None and record.is_active
 
+    def _shown_to(self, message: Message, scope: str | None, session: str | None) -> str:
+        """Say where a reader declaring ``scope`` and ``session`` is shown ``message``.
+
+        ``here`` is the main list. ``scope`` means the message is about another
+        project, and ``session`` that it is about this project but addressed
+        to another session of the same agent. A reader that declares neither
+        is shown everything, as before.
+        """
+        if scope is not None and message.scope and not matches_any(scope, [message.scope]):
+            return "scope"
+        if not sessions_match(session, message.session):
+            return "session"
+        return "here"
+
     def send_message(
-        self, agent: Agent, to: str, body: str, scope: str | None = None
+        self,
+        agent: Agent,
+        to: str,
+        body: str,
+        scope: str | None = None,
+        session: str | None = None,
     ) -> dict[str, Any]:
         """Send a direct message to another agent.
 
@@ -63,6 +84,13 @@ class InboxOperations(MemoryOperations):
         the recipient's sessions sees it first when one token serves several.
         It is always said on purpose and never taken from the sender: the
         project the sender works in is not the project the reader works in.
+
+        ``session`` is the session of the recipient the message is for, when
+        several sessions of that agent work on the same project. The sender
+        finds it in ``list_presence``. Only that session is shown the message
+        first; the recipient's other sessions see it set apart. It routes and
+        never authorizes, and sending to oneself stays refused even with a
+        session: the session is not an identity.
         """
         text = body.strip()
         if not text:
@@ -79,6 +107,7 @@ class InboxOperations(MemoryOperations):
                 " its value",
                 details=[{"pattern": f.pattern, "line": f.line} for f in findings],
             )
+        addressed = self._check_session(session)
         with self._lock:
             if to == agent.id:
                 raise BadRequestError("an agent may not send a message to itself")
@@ -96,6 +125,7 @@ class InboxOperations(MemoryOperations):
                     keep_read_days=KEEP_READ_DAYS,
                     now=self._now(),
                     scope=self._check_scope(scope),
+                    session=addressed,
                 )
             except ValueError as exc:
                 raise BadRequestError(str(exc)) from exc
@@ -108,6 +138,7 @@ class InboxOperations(MemoryOperations):
                 title=f"message from {agent.id}",
                 to=message.recipient,
                 scopes=[message.scope] if message.scope else [],
+                session=message.session,
             )
             return {"message": message.to_dict()}
 
@@ -117,6 +148,7 @@ class InboxOperations(MemoryOperations):
         status: str = "unread",
         limit: int = 50,
         scope: str | None = None,
+        session: str | None = None,
     ) -> dict[str, Any]:
         """Return the messages sent to ``agent``, oldest first.
 
@@ -128,6 +160,11 @@ class InboxOperations(MemoryOperations):
         ``other_scopes`` holds the rest, addressed to the same agent in
         another project. The rest is set apart, never dropped: an inbox that
         swallows a message is worse than one that shows too much.
+
+        ``session`` is the session the caller declared. With one, a message
+        about this project but addressed to another session of the same agent
+        goes to ``other_sessions`` instead of ``messages``. A message addressed
+        to no session stays in ``messages`` for every session.
         """
         if status not in ("unread", "all"):
             raise BadRequestError(f"invalid status {status!r}: use unread or all")
@@ -135,12 +172,12 @@ class InboxOperations(MemoryOperations):
             raise BadRequestError("the limit must be at least 1")
         with self._lock:
             messages = self.inbox.for_recipient(agent.id, unread_only=status == "unread")
-            session = normalize_scope(scope)
-            elsewhere = []
-            if session is not None:
-                here = [m for m in messages if not m.scope or matches_any(session, [m.scope])]
-                elsewhere = [m for m in messages if m not in here]
-                messages = here
+            project = normalize_scope(scope)
+            label = normalize_session(session)
+            places = {m.id: self._shown_to(m, project, label) for m in messages}
+            other_scopes = [m for m in messages if places[m.id] == "scope"]
+            other_sessions = [m for m in messages if places[m.id] == "session"]
+            messages = [m for m in messages if places[m.id] == "here"]
             shown = messages[:limit]
             listed: dict[str, Any] = {
                 "messages": [message.to_dict() for message in shown],
@@ -148,9 +185,13 @@ class InboxOperations(MemoryOperations):
                 "unread": self.inbox.unread_count(agent.id),
                 "truncated": len(messages) > len(shown),
             }
-            if session is not None:
-                listed["scope"] = session
-                listed["other_scopes"] = [message.to_dict() for message in elsewhere[:limit]]
+            if project is not None:
+                listed["scope"] = project
+                listed["other_scopes"] = [message.to_dict() for message in other_scopes[:limit]]
+            if label is not None:
+                listed["session"] = label
+                listed["other_sessions"] = [m.to_dict() for m in other_sessions[:limit]]
+            if project is not None or label is not None:
                 listed["unread_here"] = sum(1 for message in messages if not message.is_read)
             return listed
 
@@ -214,7 +255,11 @@ class InboxOperations(MemoryOperations):
         }
 
     def mark_messages_read(
-        self, agent: Agent, ids: list[str] | None = None, scope: str | None = None
+        self,
+        agent: Agent,
+        ids: list[str] | None = None,
+        scope: str | None = None,
+        session: str | None = None,
     ) -> dict[str, Any]:
         """Mark messages sent to ``agent`` as read.
 
@@ -226,17 +271,20 @@ class InboxOperations(MemoryOperations):
         other session of the same token, messages it was never shown — the
         message would be lost, and that is the failure the scope exists to
         prevent. Named ids are always marked: asking for one is seeing it.
+        The same holds for a ``session``: without ``ids``, a message addressed
+        to another session of the agent is left unread for it.
         """
         with self._lock:
             for message_id in ids or []:
                 if not self.inbox.owns(agent.id, message_id):
                     raise NotFoundError(f"no message {message_id!r} in your inbox")
-            session = normalize_scope(scope)
-            if ids is None and session is not None:
+            project = normalize_scope(scope)
+            label = normalize_session(session)
+            if ids is None and (project is not None or label is not None):
                 ids = [
                     message.id
                     for message in self.inbox.for_recipient(agent.id, unread_only=True)
-                    if not message.scope or matches_any(session, [message.scope])
+                    if self._shown_to(message, project, label) == "here"
                 ]
             changed = self.inbox.mark_read(agent.id, ids, self._iso())
             return {

@@ -509,7 +509,9 @@ def register_routes(
         """Leave a message in another agent's inbox. For urgent, one-off coordination only:
         what should last goes in a note. The message is not a note: it stays out of the
         graph, the search, the lint and the backup, and creates no link. Any role may send."""
-        return service.send_message(identity.current(), payload.to, payload.body, payload.scope)
+        return service.send_message(
+            identity.current(), payload.to, payload.body, payload.scope, payload.session
+        )
 
     @inbox.get(
         "/inbox",
@@ -522,7 +524,9 @@ def register_routes(
     ) -> dict[str, Any]:
         """Return the messages sent to the caller, oldest first. Each agent reads only its
         own inbox. Reading does not mark anything: use ``POST /v1/inbox/read``."""
-        return service.list_inbox(identity.current(), status, limit, identity.scope())
+        return service.list_inbox(
+            identity.current(), status, limit, identity.scope(), identity.session()
+        )
 
     @inbox.get(
         "/inbox/all",
@@ -546,7 +550,9 @@ def register_routes(
     )
     def mark_messages_read(payload: MessagesReadRequest) -> dict[str, Any]:
         """Mark the given messages as read, or every unread message when no id is given."""
-        return service.mark_messages_read(identity.current(), payload.ids, identity.scope())
+        return service.mark_messages_read(
+            identity.current(), payload.ids, identity.scope(), identity.session()
+        )
 
     changes = APIRouter(prefix=API_PREFIX, tags=["changes"])
 

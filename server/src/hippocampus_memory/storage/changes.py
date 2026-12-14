@@ -103,6 +103,9 @@ class Change:
     #: is how work that lives in no repository is routed, since such work has
     #: no project path to give.
     workstream: str | None = None
+    #: The session of the recipient a message is addressed to, when the sender
+    #: named one, so that a reader routing to sessions knows which one it is for.
+    session: str | None = None
 
     @property
     def scope(self) -> str | None:
@@ -125,6 +128,7 @@ class Change:
             "scopes": list(self.scopes),
             "persona": self.persona,
             "workstream": self.workstream,
+            "session": self.session,
             "title": self.title,
             "created_at": self.created_at,
         }
@@ -281,6 +285,7 @@ class ChangeLog:
                 scopes=[str(scope) for scope in row.get("scopes") or []],
                 persona=row.get("persona"),
                 workstream=row.get("workstream"),
+                session=row.get("session"),
             )
         except (KeyError, TypeError, ValueError):
             return None

@@ -554,6 +554,12 @@ class MessageSendRequest(_Model):
         " recipient's sessions is shown it first. Always said on purpose: the project of the"
         " sender is not the project of the reader.",
     )
+    session: str | None = Field(
+        default=None,
+        description="The session of the recipient the message is for, as `GET /v1/presence`"
+        " shows it in `key`, when several sessions of that agent work on the same project."
+        " Only that session is shown it first. Leave it out to reach every session.",
+    )
 
 
 class MessagesReadRequest(_Model):
@@ -576,6 +582,9 @@ class MessageRecord(BaseModel):
     read_at: str | None = None
     scope: str | None = Field(
         default=None, description="The project the sender said the message is about, if any."
+    )
+    session: str | None = Field(
+        default=None, description="The session of the recipient the sender addressed, if any."
     )
 
     model_config = ConfigDict(populate_by_name=True)
@@ -604,6 +613,14 @@ class InboxResponse(_Model):
         default=None,
         description="Messages to the same agent about another project. Set apart instead of"
         " dropped: an inbox that swallows a message is worse than one that shows too much.",
+    )
+    session: str | None = Field(
+        default=None, description="The session the caller declared, when it declared one."
+    )
+    other_sessions: list[MessageRecord] | None = Field(
+        default=None,
+        description="Messages about this project addressed to another session of the same"
+        " agent. Set apart, like `other_scopes`: read them if you need to, never as yours.",
     )
 
 
@@ -959,6 +976,11 @@ class ChangeRecord(_Model):
         description="The workstream it belongs to: the workstream itself, or the one a task or"
         " a note declares. Null when it belongs to none. Work that lives in no repository has"
         " no project to route by, and is routed by this instead.",
+    )
+    session: str | None = Field(
+        default=None,
+        description="For a message, the session of the recipient it is addressed to, when the"
+        " sender named one. Null otherwise.",
     )
     title: str = Field(
         description="A short line saying what the change was. Never the content, and for a"
