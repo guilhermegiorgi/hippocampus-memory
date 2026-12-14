@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.4.1 (2026-12-14)
+
+### Fixed
+
+- Any `update_task` on a finished task — a note, a triage — moved its `closed`
+  day to the day of the call. The closing day now changes only when the status
+  does. Found in production on 2026-12-14, when marking a task as triaged moved
+  its `closed` from 2026-12-03 to 2026-12-14.
+
+### Added
+
+- `update_task` takes `closed` to correct the day a finished task was closed:
+  only the owner or the curator, only with a note saying why, never before the
+  task was opened or in the future. It is how a day moved by the bug above is
+  put back without reopening the task.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added

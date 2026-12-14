@@ -474,6 +474,12 @@ class TaskUpdateRequest(_Model):
         description="Day the finished task was reviewed for triage, YYYY-MM-DD: it silences the"
         " task-triage lint. Only on a task that is done. An empty text removes it.",
     )
+    closed: str | None = Field(
+        default=None,
+        description="Corrects the day a finished task was closed, YYYY-MM-DD. Only the owner or"
+        " the curator, only with a note saying why, never before the task was opened or in the"
+        " future. Other changes keep the closing day as it is.",
+    )
     note: str | None = Field(
         default=None,
         description="Why the task changed, written on the task as a dated entry. Required to mark"

@@ -564,3 +564,57 @@ def test_finishing_a_task_ends_its_deferral(service: BrainService, owner: Agent)
 
     assert done["task"]["defer_until"] is None
     assert "defer_until: 2026-12-08 → none" in done["entry"]
+
+
+def test_a_note_or_a_triage_on_a_finished_task_keeps_its_closing_day(
+    service: BrainService, owner: Agent, base_root: Path
+):
+    """Production, 2026-12-14: a triage moved `closed` from 2026-12-03 to the day of the triage."""
+    _old_large_task(base_root, closed="2026-11-20")
+
+    triaged = service.update_task(owner, "old-task", triaged="2026-12-01")
+    noted = service.update_task(owner, "old-task", note="Checked again.")
+
+    assert triaged["task"]["closed"] == "2026-11-20"
+    assert noted["task"]["closed"] == "2026-11-20"
+    assert "closed:" not in triaged["entry"]
+
+
+def test_finishing_a_task_again_sets_the_closing_day(
+    service: BrainService, owner: Agent, base_root: Path
+):
+    _old_large_task(base_root, closed="2026-11-20")
+
+    reopened = service.update_task(owner, "old-task", status="doing")
+    finished = service.update_task(owner, "old-task", status="done", note="Done again.")
+
+    assert reopened["task"]["closed"] is None
+    assert finished["task"]["closed"] == "2026-12-03"
+
+
+def test_the_curator_corrects_the_closing_day_with_a_note(
+    service: BrainService, curator: Agent, collaborator: Agent, base_root: Path
+):
+    _old_large_task(base_root, closed="2026-12-02")
+
+    with pytest.raises(BadRequestError, match="note"):
+        service.update_task(curator, "old-task", closed="2026-11-20")
+    with pytest.raises(BadRequestError, match="not come yet"):
+        service.update_task(curator, "old-task", closed="2099-01-01", note="Wrong day.")
+    with pytest.raises(PermissionDeniedError):
+        service.update_task(collaborator, "old-task", closed="2026-11-20", note="Wrong day.")
+
+    fixed = service.update_task(
+        curator, "old-task", closed="2026-11-20", note="Restored after the triage moved it."
+    )
+
+    assert fixed["task"]["closed"] == "2026-11-20"
+    assert fixed["task"]["status"] == "done"
+    assert "closed: 2026-12-02 → 2026-11-20" in fixed["entry"]
+
+
+def test_an_open_task_has_no_closing_day_to_correct(service: BrainService, owner: Agent):
+    service.create_task(owner, "still-open", "Still open")
+
+    with pytest.raises(BadRequestError, match="finished"):
+        service.update_task(owner, "still-open", closed="2026-11-20", note="No.")

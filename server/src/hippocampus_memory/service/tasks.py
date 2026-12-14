@@ -34,6 +34,7 @@ from ..domain.layout import (
 from ..domain.notes import Note
 from ..domain.timeutil import is_date, timestamp
 from ..rules import tasks as task_rules
+from ..rules.auth import Role
 from ..rules.scope import matches_any, normalize_scope, read_scopes
 from ..rules.validation import validate_note, validate_text
 from ..storage.search import NoteMeta
@@ -242,6 +243,7 @@ class TaskOperations(ServiceCore):
         scope: str | None = None,
         defer_until: str | None = None,
         triaged: str | None = None,
+        closed: str | None = None,
     ) -> dict[str, Any]:
         """Change the status, assignee, due date, persona or project of a task, or add a note.
 
@@ -262,6 +264,13 @@ class TaskOperations(ServiceCore):
         that is not done, and on a day still to come; reopening the task and
         closing it again brings the warning back, since the triage was of the
         task as it was then.
+
+        ``closed`` is the day a task was finished. It is set when the status
+        moves to ``done`` or ``dropped`` and kept as it is by every other change,
+        so a note or a triage on a finished task never moves it. Giving it
+        corrects that day: only the owner and the curator may, only on a
+        finished task, with a note saying why, and never to a day before the
+        task was opened or still to come.
 
         ``scope`` is the project the task belongs to. It is the only way to
         address a task that already exists, since the project it inherits from
@@ -302,7 +311,22 @@ class TaskOperations(ServiceCore):
                     )
                 changes.append(f"status: {task.status} → {new_status}")
             fields["status"] = new_status
-            fields["closed"] = now.date().isoformat() if new_status in _FINISHED else None
+            old_closed = _field(task, "closed")
+            if new_status not in _FINISHED:
+                new_closed = None
+            elif new_status != task.status or not old_closed:
+                # The task finishes now, or moves from one finished status to
+                # the other: that is the day it closed.
+                new_closed = now.date().isoformat()
+            else:
+                # Nothing about its end changed: a note or a triage on a
+                # finished task must not move the day it was finished.
+                new_closed = old_closed
+            if closed is not None:
+                new_closed = self._check_closed(agent, task, closed, new_status, note_text, now)
+                if new_closed != old_closed:
+                    changes.append(f"closed: {old_closed or 'none'} → {new_closed}")
+            fields["closed"] = new_closed
 
             new_assignee = task_rules.assignee_of(task)
             if assignee is not None:
@@ -752,6 +776,31 @@ class TaskOperations(ServiceCore):
             raise BadRequestError(
                 f"defer_until {day} has already passed: give today or a later day,"
                 " or an empty text to remove it"
+            )
+        return day
+
+    @staticmethod
+    def _check_closed(
+        agent: Agent, task: Note, value: str, status: str, note: str, now: dt.datetime
+    ) -> str:
+        """Return a valid corrected closing day, or refuse the correction."""
+        if agent.role not in (Role.OWNER, Role.CURATOR):
+            raise PermissionDeniedError(
+                "only the owner or the curator corrects the day a task was closed"
+            )
+        if status not in _FINISHED:
+            raise BadRequestError(f"only a finished task has a closing day; this one is {status!r}")
+        day = str(value).strip()
+        if not is_date(day):
+            raise BadRequestError(f"invalid closed {value!r}: use YYYY-MM-DD")
+        if day > now.date().isoformat():
+            raise BadRequestError(f"closed {day} has not come yet: give today or an earlier day")
+        opened = _field(task, "opened")
+        if opened and is_date(opened) and day < opened:
+            raise BadRequestError(f"closed {day} is before the task was opened, on {opened}")
+        if not note:
+            raise BadRequestError(
+                "the closing day is corrected only with a note saying why; give one as the note"
             )
         return day
 
