@@ -4,6 +4,13 @@
 
 ### Added
 
+- A review queue for the claims the base is not sure of: `list_review` (`GET
+  /v1/review`) lists the blocks marked as inferred, the facts never verified or
+  verified over 90 days ago and the notes that declare `contradicts`, one item
+  per claim. `resolve_review` (`POST /v1/review/{key}`, owner and curator)
+  confirms, rejects or dismisses one with a dated entry in its note, and never
+  rewrites the claim; confirming a fact sets its `verified` to today.
+
 - Every hit of `find_notes` carries the `passage` that answers: the paragraph
   or dated entry, the `section` it sits under and the `other_sections` that
   mention the words too, so the whole note is read only when that is not

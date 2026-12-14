@@ -269,6 +269,47 @@ def build_mcp(
         """
         return perform(service.lint)
 
+    @mcp.tool(annotations=_READ_ONLY)
+    def list_review(
+        kind: str | None = None, note_type: str | None = None, limit: int = 50
+    ) -> dict[str, Any]:
+        """List the claims of the base that wait for a person to confirm them.
+
+        One item per claim: a block marked `(inferred)`, "appears to" or "unverified"; a fact
+        never verified or verified over 90 days ago; a note that declares `contradicts`. Bring
+        them to the owner instead of reading them as true. Any role may read the queue.
+
+        Args:
+            kind: "contradiction", "stale-fact" or "inferred". Default: all.
+            note_type: Keep only the claims in notes of this type.
+            limit: Most items to return.
+
+        Returns:
+            The items, contradictions first, each with its `key`, the note, the section, the
+            text of the claim and what resolving it means; and how many wait by kind.
+        """
+        return perform(lambda: service.list_review(kind, note_type, limit))
+
+    @mcp.tool(annotations=_APPEND_ONLY)
+    def resolve_review(key: str, action: str, note: str) -> dict[str, Any]:
+        """Settle one claim of the review queue. Only the owner and the curator may.
+
+        It writes a dated entry in the claim's note, `review:<key> confirmed: «…» — note`, and
+        the claim leaves the queue. The claim itself is never rewritten. Confirming a stale fact
+        also sets its `verified` to today. A contradiction is settled by a decision of source of
+        truth instead, so it is refused here.
+
+        Args:
+            key: The `key` of the item, as `list_review` gives it.
+            action: "confirm" (it holds), "reject" (it does not) or "dismiss" (it is not a
+                claim, such as an instruction that happens to say "inferred").
+            note: Who settled it and how, such as the owner's words and the date.
+
+        Returns:
+            The entry written, the git commit and the item it settled.
+        """
+        return perform(lambda: service.resolve_review(identity.current(), key, action, note))
+
     @mcp.tool(annotations=_APPEND_ONLY)
     def append_entry(
         target: str,

@@ -80,6 +80,9 @@ from .schemas import (
     ProcedureRecordResponse,
     ProjectContextResponse,
     ReplayResponse,
+    ReviewResolveRequest,
+    ReviewResolveResponse,
+    ReviewResponse,
     SearchResponse,
     TaskCreateRequest,
     TaskHandoffRequest,
@@ -316,6 +319,32 @@ def register_routes(
     def lint() -> dict[str, Any]:
         """Report every problem found, with a count by issue code. Nothing is changed."""
         return service.lint()
+
+    @router.get(
+        "/review",
+        response_model=ReviewResponse,
+        summary="List the claims of the base that wait for review.",
+    )
+    def list_review(
+        kind: str | None = Query(
+            default=None, description="contradiction, stale-fact or inferred."
+        ),
+        note_type: str | None = Query(default=None, alias="type", description="Note type."),
+        limit: int = Query(default=50, ge=1, description="Most items to return."),
+    ) -> dict[str, Any]:
+        """Inferences, facts due for a check and contradictions, one item per claim. Any role
+        may read the queue; only the owner and the curator resolve it."""
+        return service.list_review(kind, note_type, limit)
+
+    @router.post(
+        "/review/{key}",
+        response_model=ReviewResolveResponse,
+        summary="Confirm, reject or dismiss one claim of the review queue.",
+    )
+    def resolve_review(key: str, payload: ReviewResolveRequest) -> dict[str, Any]:
+        """Write a dated entry in the claim's note saying how it was settled. The claim is never
+        rewritten; confirming a fact also sets its `verified` to today. Owner and curator only."""
+        return service.resolve_review(identity.current(), key, payload.action, payload.note)
 
     @router.post(
         "/entries",

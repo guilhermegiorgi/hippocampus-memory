@@ -14,6 +14,8 @@ Reading the base (:mod:`~hippocampus_memory.service.memory`)
 - :meth:`BrainService.get_links` — the notes a note points to, and those that point to it.
 - :meth:`BrainService.get_timeline` — what happened in a period.
 - :meth:`BrainService.lint` — every problem in the base.
+- :meth:`BrainService.list_review` — the claims of the base that wait for review.
+- :meth:`BrainService.resolve_review` — confirm, reject or dismiss one claim.
 
 Writing to the base (:mod:`~hippocampus_memory.service.memory`)
 
@@ -82,6 +84,7 @@ from .meaning import MeaningOperations
 from .presence import PresenceOperations
 from .project_context import ProjectContextOperations
 from .recorder import RecorderOperations
+from .review import ReviewOperations
 
 __all__ = ["BrainService"]
 
@@ -95,5 +98,6 @@ class BrainService(
     RecorderOperations,
     PresenceOperations,
     ChangesOperations,
+    ReviewOperations,
 ):
     """Every operation of a base, independent of transport."""
