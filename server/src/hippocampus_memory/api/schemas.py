@@ -340,6 +340,54 @@ class LintResponse(BaseModel):
     summary: dict[str, int] = Field(description="How many times each issue code occurs.")
 
 
+class ReviewItem(BaseModel):
+    """One claim of the base that waits for review."""
+
+    key: str = Field(description="The id of the item, to resolve it with.")
+    kind: str = Field(
+        description="`contradiction` (a note declares it contradicts others), `stale-fact` (a"
+        " fact never verified or verified over 90 days ago) or `inferred` (a block marked as"
+        " inferred, unverified or 'appears to')."
+    )
+    note: str = Field(description="The id of the note the claim is in.")
+    type: str
+    title: str
+    section: str | None = Field(default=None, description="The headings the claim sits under.")
+    text: str = Field(description="The claim, at most 400 characters.")
+    hint: str = Field(description="What resolving it means.")
+
+
+class ReviewResponse(BaseModel):
+    """The claims that wait for review."""
+
+    items: list[ReviewItem]
+    count: int
+    total: int = Field(description="How many items match, before the limit.")
+    by_kind: dict[str, int] = Field(description="How many items wait, by kind, unfiltered.")
+    truncated: bool
+
+
+class ReviewResolveRequest(_Model):
+    """How one item of the review queue was settled."""
+
+    action: str = Field(
+        description="`confirm` (the claim holds), `reject` (it does not) or `dismiss` (it is"
+        " not a claim, such as an instruction that says 'inferred')."
+    )
+    note: str = Field(
+        min_length=1, description="Who settled it and how. Written in the entry that resolves it."
+    )
+
+
+class ReviewResolveResponse(_Model):
+    """The entry that resolved an item."""
+
+    path: str
+    entry: str
+    commit: str | None = None
+    item: ReviewItem
+
+
 class WriteNoteResponse(_Model):
     """The note as it was written."""
 
