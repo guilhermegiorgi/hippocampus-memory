@@ -477,6 +477,7 @@ def register_routes(
             scope=payload.scope,
             defer_until=payload.defer_until,
             triaged=payload.triaged,
+            closed=payload.closed,
         )
 
     @tasks.post(

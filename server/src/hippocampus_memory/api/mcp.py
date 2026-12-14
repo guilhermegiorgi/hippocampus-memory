@@ -766,6 +766,7 @@ def build_mcp(
         scope: str | None = None,
         defer_until: str | None = None,
         triaged: str | None = None,
+        closed: str | None = None,
     ) -> dict[str, Any]:
         """Change the status, assignee, due date, deferral, persona or project of a task,
         or add a note to it.
@@ -796,6 +797,9 @@ def build_mcp(
             triaged: The day a finished task was reviewed for triage, as YYYY-MM-DD: today
                 or earlier, and only on a task that is done. It silences the `task-triage`
                 lint until the task is reopened and closed again. An empty text removes it.
+            closed: Corrects the day a finished task was closed, as YYYY-MM-DD. Only the
+                owner or the curator, only with a note saying why. Other changes, a note or a
+                triage included, keep the closing day as it is.
 
         Returns:
             The task as written, the dated entry added to it and the git commit, if any.
@@ -812,6 +816,7 @@ def build_mcp(
                 scope=scope,
                 defer_until=defer_until,
                 triaged=triaged,
+                closed=closed,
             )
         )
 
