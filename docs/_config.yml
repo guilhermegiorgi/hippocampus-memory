@@ -34,3 +34,19 @@ gh_edit_view_mode: "tree"
 footer_content: >-
   Hippocampus is open source under the Apache 2.0 license.
   <a href="https://github.com/guilhermegiorgi/hippocampus-memory">Source on GitHub</a>.
+
+# Boxes for warnings and notes, in both languages: {: .warning } before a
+# quoted paragraph in English, {: .atencao } in Portuguese.
+callouts:
+  warning:
+    title: Warning
+    color: red
+  atencao:
+    title: Atenção
+    color: red
+  note:
+    title: Note
+    color: blue
+  nota:
+    title: Nota
+    color: blue

@@ -68,7 +68,7 @@ das variáveis está em
 A Oracle dá uma máquina virtual ARM que não expira, com IP público e até
 200 GB de disco. É mais do que o Hippocampus precisa.
 
-{: .warning }
+{: .atencao }
 > Há relatos de que a Oracle cortou pela metade a cota ARM do Always Free em
 > agosto de 2026: de 4 OCPUs e 24 GB de memória para 2 OCPUs e 12 GB. As duas
 > bastam para o Hippocampus. Confira os números atuais na página *Limits* do seu

@@ -79,7 +79,7 @@ consentimento com o token do agente que o ChatGPT vai ser. Quais planos têm o
 recurso, e onde fica o botão, já mudou mais de uma vez: veja o
 [guia da OpenAI](https://developers.openai.com/api/docs/guides/developer-mode).
 
-{: .note }
+{: .nota }
 > O OAuth do Hippocampus segue a especificação do MCP e funciona com o app do
 > Gemini. Com o ChatGPT ainda não foi testado.
 
@@ -112,7 +112,7 @@ Notion que leia as páginas de um assunto e grave no Hippocampus só o que ainda
 vale. Fonte:
 [central de ajuda do Notion](https://www.notion.com/help/connect-mcp-servers-to-your-notion-agent).
 
-{: .note }
+{: .nota }
 > Ainda não testado com o Hippocampus. Conte como foi numa
 > [issue](https://github.com/guilhermegiorgi/hippocampus-memory/issues).
 

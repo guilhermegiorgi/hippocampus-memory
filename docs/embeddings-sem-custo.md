@@ -77,7 +77,7 @@ HIPPOCAMPUS_EMBEDDING_MODEL=gemini-embedding-001
 HIPPOCAMPUS_EMBEDDING_API_KEY=<sua chave do AI Studio>
 ```
 
-{: .warning }
+{: .atencao }
 > No plano gratuito, o Google pode usar o que você envia para melhorar os
 > produtos dele: leia os
 > [termos da API do Gemini](https://ai.google.dev/gemini-api/terms) antes de
