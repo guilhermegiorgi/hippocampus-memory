@@ -148,6 +148,92 @@ def run_git(
     return result
 
 
+def is_empty_folder(root: Path) -> bool:
+    """Tell whether ``root`` is missing or holds nothing at all."""
+    root = Path(root)
+    return not root.exists() or (root.is_dir() and not any(root.iterdir()))
+
+
+def clone_into(
+    root: Path, url: str, *, branch: str | None = None, token: str | None = None
+) -> bool:
+    """Fill the empty folder ``root`` with a clone of the remote at ``url``.
+
+    This is how a base comes back from its backup: on a new machine, or in a
+    container whose disk was wiped. The remote keeps the name the backup uses,
+    so the next sync goes on from the clone as if nothing had happened.
+
+    Returns ``False``, and leaves the folder empty, when the remote has no
+    commit on ``branch`` yet (a repository just created on GitHub): there is
+    nothing to bring back, and the base is created as new. ``branch`` defaults
+    to the branch the remote checks out, or to its only branch. Raises
+    :class:`StorageError` when ``root`` holds anything, when the address
+    carries a credential, when the remote cannot be reached, or when it has
+    several branches and none is named.
+    """
+    if has_credential(url):
+        raise StorageError(
+            "the remote address carries a user name or a password; give the address"
+            " without them and pass the token as HIPPOCAMPUS_BACKUP_TOKEN"
+        )
+    root = Path(root)
+    if not is_empty_folder(root):
+        raise StorageError(
+            f"{root} is not empty; a base is brought back from its backup only into an"
+            " empty folder, so that nothing in it is overwritten"
+        )
+    root.mkdir(parents=True, exist_ok=True)
+    environment = git_environment(token, url)
+    listing = run_git(root, ["ls-remote", "--symref", url], environment, check=False)
+    if listing.returncode != 0:
+        raise StorageError(
+            "could not read the backup remote: "
+            + (listing.stderr.strip() or listing.stdout.strip())
+        )
+    branches, checked_out = _remote_branches(listing.stdout)
+    if branch is None:
+        if checked_out in branches:
+            branch = checked_out
+        elif len(branches) == 1:
+            branch = branches[0]
+        elif branches:
+            raise StorageError(
+                "the backup remote has several branches and does not say which holds the"
+                f" base ({', '.join(sorted(branches))}); name it in HIPPOCAMPUS_BACKUP_BRANCH"
+            )
+    if branch is None or branch not in branches:
+        return False
+    run_git(
+        root,
+        ["clone", "--quiet", "--origin", REMOTE_NAME, "--branch", branch, url, "."],
+        environment,
+    )
+    if run_git(
+        root, ["rev-parse", "--verify", "--quiet", "HEAD"], environment, check=False
+    ).returncode:
+        raise StorageError(f"the clone of the backup remote checked out nothing into {root}")
+    return True
+
+
+def _remote_branches(listing: str) -> tuple[list[str], str | None]:
+    """Read the output of ``git ls-remote --symref``.
+
+    Returns the branches of the remote and the branch its ``HEAD`` names,
+    which may be one that does not exist.
+    """
+    branches: list[str] = []
+    checked_out: str | None = None
+    for line in listing.splitlines():
+        if line.startswith("ref: ") and line.endswith("\tHEAD"):
+            target = line.removeprefix("ref: ").split("\t", 1)[0]
+            checked_out = target.removeprefix("refs/heads/")
+            continue
+        parts = line.split("\t", 1)
+        if len(parts) == 2 and parts[1].startswith("refs/heads/"):
+            branches.append(parts[1].removeprefix("refs/heads/"))
+    return branches, checked_out
+
+
 class RemoteGit:
     """The repository of the base, seen from its remote."""
 

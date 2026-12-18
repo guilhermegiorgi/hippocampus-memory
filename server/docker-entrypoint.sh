@@ -15,6 +15,16 @@ if [ "${1:-}" = "hippocampus" ] && [ "${2:-}" = "serve" ]; then
         log "Give it to that user and start again: chown -R $(id -u):$(id -g) $folder"
         exit 1
     fi
+    # An empty base folder with a backup remote is a base to bring back, not a
+    # new one: the disk was wiped, or this is a new machine. If the remote
+    # cannot be reached, stop here rather than start a new base whose history
+    # would have nothing in common with the backup.
+    if [ -n "${HIPPOCAMPUS_BACKUP_REMOTE:-}" ] && [ -d "$base" ] && [ -z "$(ls -A "$base")" ]; then
+        if ! hippocampus backup restore --base "$base"; then
+            log "could not bring the base back from its backup; not starting."
+            exit 1
+        fi
+    fi
     # An empty data folder holds a new base, with the guide every base carries.
     created=no
     if [ -d "$base" ] && [ ! -f "$base/index.md" ]; then

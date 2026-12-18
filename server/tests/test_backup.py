@@ -14,9 +14,10 @@ import httpx
 import pytest
 
 from conftest import OWNER_TOKEN, running_lifespan
+from hippocampus_memory.api.app import create_app
 from hippocampus_memory.backup import CONFLICT, ERROR, PENDING, SYNCED, BackupSync, no_backup
 from hippocampus_memory.cli import _remote_address, main
-from hippocampus_memory.composition import build_backup
+from hippocampus_memory.composition import build_backup, build_service, restore_from_backup
 from hippocampus_memory.config import ConfigurationError, Settings
 from hippocampus_memory.domain.errors import StorageError
 from hippocampus_memory.domain.identity import Agent
@@ -25,6 +26,7 @@ from hippocampus_memory.storage.remote import (
     OUTSIDE_AUTHOR_ID,
     PushRejected,
     RemoteGit,
+    clone_into,
     git_environment,
     redact,
 )
@@ -416,3 +418,151 @@ def test_a_base_with_nothing_in_it_has_nothing_to_back_up(
     assert main(["backup", "connect", str(remote)]) == 1
 
     assert "nothing to back up" in capsys.readouterr().err
+
+
+# -- Bringing a base back from its backup ------------------------------------------
+
+
+@pytest.fixture
+def backed_up(backup: BackupSync, service: BrainService, owner: Agent, remote: Path) -> Path:
+    """A remote that holds a base with one note written through the service."""
+    service.write_note(owner, "acme", "org", "# Acme\n\nA client.")
+    assert backup.run_once()["state"] == SYNCED
+    return remote
+
+
+def test_an_empty_folder_is_filled_from_the_backup_and_the_backup_goes_on(
+    backed_up: Path, settings: Settings, owner: Agent, tmp_path: Path
+):
+    root = tmp_path / "wiped" / "base"
+    configured = dataclasses.replace(
+        settings, base_path=root, backup_remote=backed_up.as_uri(), backup_delay=0
+    )
+
+    assert restore_from_backup(configured) is True
+
+    assert (root / "index.md").is_file()
+    service, index = build_service(configured, declared_agents=configured.load_agents().agents())
+    try:
+        assert service.read_note("acme")["title"] == "Acme"
+        # The history came back too: notes cite commits as evidence.
+        assert "guilherme: write_note: acme" in git(root, "log", "--format=%an: %s")
+        sync = build_backup(configured, service)
+        assert sync is not None
+        service.write_note(owner, "beta", "org", "# Beta\n\nWritten after the restore.")
+        status = sync.run_once()
+    finally:
+        service.close()
+        index.close()
+    assert status["state"] == SYNCED
+    assert remote_log(backed_up)[0] == "guilherme: write_note: beta"
+
+
+def test_a_remote_with_nothing_yet_leaves_the_folder_empty(remote: Path, tmp_path: Path):
+    root = tmp_path / "fresh"
+
+    assert clone_into(root, remote.as_uri()) is False
+
+    assert root.is_dir() and not any(root.iterdir())
+
+
+def test_a_folder_that_holds_anything_is_never_overwritten(backed_up: Path, tmp_path: Path):
+    root = tmp_path / "someone-elses"
+    root.mkdir()
+    (root / "draft.md").write_text("mine", encoding="utf-8")
+
+    with pytest.raises(StorageError, match="not empty"):
+        clone_into(root, backed_up.as_uri())
+    assert [path.name for path in root.iterdir()] == ["draft.md"]
+
+
+def test_nothing_is_restored_without_a_remote_or_into_a_base_that_exists(
+    backed_up: Path, settings: Settings, tmp_path: Path
+):
+    empty = tmp_path / "nothing-here"
+    assert restore_from_backup(dataclasses.replace(settings, base_path=empty)) is False
+    assert not empty.exists()
+    configured = dataclasses.replace(settings, backup_remote=backed_up.as_uri())
+    assert restore_from_backup(configured) is False, "the base of the fixture is not empty"
+
+
+def test_a_remote_that_cannot_be_reached_stops_the_restore(settings: Settings, tmp_path: Path):
+    configured = dataclasses.replace(
+        settings,
+        base_path=tmp_path / "fresh",
+        backup_remote=(tmp_path / "missing.git").as_uri(),
+    )
+
+    with pytest.raises(StorageError, match="could not read the backup remote"):
+        restore_from_backup(configured)
+
+
+def test_the_service_starts_on_the_base_it_brought_back(
+    backed_up: Path, settings: Settings, tmp_path: Path
+):
+    root = tmp_path / "new-machine"
+    configured = dataclasses.replace(settings, base_path=root, backup_remote=backed_up.as_uri())
+
+    app = create_app(configured)
+    try:
+        assert app.state.service.read_note("acme")["title"] == "Acme"
+    finally:
+        app.state.service.close()
+
+
+def test_the_command_line_brings_the_base_back(
+    backed_up: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+):
+    root = tmp_path / "restored"
+    for key in ("HIPPOCAMPUS_BACKUP_TOKEN", "HIPPOCAMPUS_BACKUP_BRANCH"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("HIPPOCAMPUS_BASE", str(root))
+    monkeypatch.delenv("HIPPOCAMPUS_BACKUP_REMOTE", raising=False)
+
+    assert main(["backup", "restore"]) == 1
+    assert "No backup remote" in capsys.readouterr().out
+
+    monkeypatch.setenv("HIPPOCAMPUS_BACKUP_REMOTE", backed_up.as_uri())
+    assert main(["backup", "restore"]) == 0
+    assert "Brought the base back" in capsys.readouterr().out
+    assert (root / "index.md").is_file()
+
+    assert main(["backup", "restore"]) == 0, "a base that exists is left as it is"
+    assert "already holds files" in capsys.readouterr().out
+
+
+def test_a_remote_whose_head_names_a_missing_branch_still_gives_its_only_branch(tmp_path: Path):
+    remote = tmp_path / "odd.git"
+    subprocess.run(["git", "init", "--quiet", "--bare", str(remote)], check=True)
+    git(remote, "symbolic-ref", "HEAD", "refs/heads/nothing-here")
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    git(seed, "init", "--quiet", "--initial-branch", "main")
+    (seed / "index.md").write_text("---\nid: index\ntype: index\n---\n# Brain\n", encoding="utf-8")
+    git(seed, "add", "--all")
+    git(seed, "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "seed")
+    git(seed, "push", "--quiet", str(remote), "main")
+    root = tmp_path / "restored"
+
+    assert clone_into(root, remote.as_uri()) is True
+
+    assert (root / "index.md").is_file()
+    assert git(root, "symbolic-ref", "--short", "HEAD") == "main"
+
+
+def test_a_remote_with_several_branches_and_no_head_asks_which_one(tmp_path: Path):
+    remote = tmp_path / "two.git"
+    subprocess.run(["git", "init", "--quiet", "--bare", str(remote)], check=True)
+    git(remote, "symbolic-ref", "HEAD", "refs/heads/nothing-here")
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    git(seed, "init", "--quiet", "--initial-branch", "main")
+    (seed / "index.md").write_text("# Brain\n", encoding="utf-8")
+    git(seed, "add", "--all")
+    git(seed, "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "seed")
+    git(seed, "push", "--quiet", str(remote), "main", "main:other")
+    root = tmp_path / "restored"
+
+    with pytest.raises(StorageError, match="HIPPOCAMPUS_BACKUP_BRANCH"):
+        clone_into(root, remote.as_uri())
+    assert clone_into(root, remote.as_uri(), branch="other") is True

@@ -27,7 +27,7 @@ from collections.abc import AsyncIterator
 from fastapi import FastAPI
 
 from .. import __version__
-from ..composition import build_backup, build_service
+from ..composition import build_backup, build_service, restore_from_backup
 from ..config import ConfigurationError, Settings
 from ..rules.auth import Agent, CombinedTokenStore, Role
 from ..service.meaning import NoteVectorWorker
@@ -68,6 +68,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings if settings is not None else Settings.from_env()
     settings.validate()
     declared = settings.load_agents()
+    # An empty base folder with a backup remote is a base to bring back, not a
+    # new one: a container whose disk was wiped, or a new machine.
+    restore_from_backup(settings)
     service, index = build_service(settings, declared_agents=declared.agents() if declared else ())
     # A token is accepted when it belongs to an agent declared in the
     # configuration or to one created through the service.
