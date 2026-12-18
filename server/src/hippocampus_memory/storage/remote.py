@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import os
+import shutil
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -42,6 +43,9 @@ OUTSIDE_MESSAGE = "changes made outside the service"
 EMAIL_DOMAIN = f"sync.{DEFAULT_EMAIL_DOMAIN}"
 
 _GIT_TIMEOUT_SECONDS = 60
+
+#: Longest a clone of the whole base may take, in seconds.
+CLONE_TIMEOUT_SECONDS = 600
 
 
 class MergeConflict(StorageError):
@@ -129,7 +133,12 @@ def git_environment(token: str | None, url: str) -> dict[str, str]:
 
 
 def run_git(
-    root: Path, args: list[str], environment: dict[str, str], check: bool = True
+    root: Path,
+    args: list[str],
+    environment: dict[str, str],
+    check: bool = True,
+    *,
+    timeout: float = _GIT_TIMEOUT_SECONDS,
 ) -> subprocess.CompletedProcess[str]:
     """Run one git command in the repository at ``root``."""
     command = ["git", "-C", str(root), *args]
@@ -138,7 +147,7 @@ def run_git(
             command,
             capture_output=True,
             text=True,
-            timeout=_GIT_TIMEOUT_SECONDS,
+            timeout=timeout,
             env=environment,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -203,15 +212,37 @@ def clone_into(
             )
     if branch is None or branch not in branches:
         return False
-    run_git(
-        root,
-        ["clone", "--quiet", "--origin", REMOTE_NAME, "--branch", branch, url, "."],
-        environment,
-    )
-    if run_git(
-        root, ["rev-parse", "--verify", "--quiet", "HEAD"], environment, check=False
-    ).returncode:
-        raise StorageError(f"the clone of the backup remote checked out nothing into {root}")
+    # The clone is made beside the base and moved in only once it is whole. A
+    # clone cut short (a timeout, a killed container) then leaves the base
+    # folder empty, and the next start tries again, instead of leaving half a
+    # repository that would be taken for a base.
+    staging = root.parent / f".{root.name}.restoring"
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    try:
+        run_git(
+            staging,
+            ["clone", "--quiet", "--origin", REMOTE_NAME, "--branch", branch, url, "."],
+            environment,
+            timeout=CLONE_TIMEOUT_SECONDS,
+        )
+        checked = run_git(
+            staging, ["rev-parse", "--verify", "--quiet", "HEAD"], environment, check=False
+        )
+        if checked.returncode != 0:
+            raise StorageError("the clone of the backup remote checked out nothing")
+        for entry in staging.iterdir():
+            shutil.move(str(entry), str(root / entry.name))
+    except BaseException:
+        # Whatever was moved already goes too: the base folder is left empty.
+        for entry in root.iterdir():
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                entry.unlink(missing_ok=True)
+        raise
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     return True
 
 

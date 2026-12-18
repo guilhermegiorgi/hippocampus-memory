@@ -566,3 +566,84 @@ def test_a_remote_with_several_branches_and_no_head_asks_which_one(tmp_path: Pat
     with pytest.raises(StorageError, match="HIPPOCAMPUS_BACKUP_BRANCH"):
         clone_into(root, remote.as_uri())
     assert clone_into(root, remote.as_uri(), branch="other") is True
+
+
+def test_a_clone_cut_short_leaves_the_base_folder_empty_for_the_next_start(
+    backed_up: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import hippocampus_memory.storage.remote as remote_module
+
+    real_run_git = remote_module.run_git
+
+    def cut_short(root: Path, args: list[str], *rest: object, **options: object):
+        if args and args[0] == "clone":
+            # Half a repository, then the clone dies, as on a timeout.
+            (Path(root) / ".git").mkdir()
+            raise StorageError("git clone failed: timed out")
+        return real_run_git(root, args, *rest, **options)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(remote_module, "run_git", cut_short)
+    root = tmp_path / "data" / "base"
+
+    with pytest.raises(StorageError, match="timed out"):
+        clone_into(root, backed_up.as_uri())
+
+    assert root.is_dir() and not any(root.iterdir()), "nothing half done is left in the base"
+    assert [path.name for path in root.parent.iterdir()] == ["base"], "the staging folder is gone"
+    monkeypatch.setattr(remote_module, "run_git", real_run_git)
+    assert clone_into(root, backed_up.as_uri()) is True, "the next start brings the base back"
+
+
+def test_a_move_cut_short_leaves_the_base_folder_empty(
+    backed_up: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import hippocampus_memory.storage.remote as remote_module
+
+    real_move = remote_module.shutil.move
+    moved: list[str] = []
+
+    def move_once(source: str, destination: str) -> str:
+        if moved:
+            raise OSError("disk full")
+        moved.append(source)
+        return real_move(source, destination)
+
+    monkeypatch.setattr(remote_module.shutil, "move", move_once)
+    root = tmp_path / "data" / "base"
+
+    with pytest.raises(OSError, match="disk full"):
+        clone_into(root, backed_up.as_uri())
+
+    assert moved, "one entry was moved before the failure"
+    assert root.is_dir() and not any(root.iterdir())
+
+
+def test_the_restore_sends_the_token_to_the_host_of_the_remote(tmp_path: Path):
+    seen: list[str | None] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802 - the name is the one the server calls
+            seen.append(self.headers.get("Authorization"))
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    root = tmp_path / "base"
+    try:
+        with pytest.raises(StorageError, match="could not read the backup remote") as raised:
+            clone_into(
+                root,
+                f"http://127.0.0.1:{server.server_port}/brain.git",
+                token="a-token-0123456789",
+            )
+    finally:
+        server.shutdown()
+
+    expected = "Basic " + base64.b64encode(b"x-access-token:a-token-0123456789").decode("ascii")
+    assert seen == [expected]
+    assert "a-token" not in str(raised.value), "the token never appears in a message"
+    assert not any(root.iterdir())
