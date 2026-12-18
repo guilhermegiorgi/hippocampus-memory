@@ -7,7 +7,8 @@ Five commands cover the life of a base::
     hippocampus lint            check the base against its rules
     hippocampus reindex         rebuild the search index from the files
     hippocampus serve           serve the base over REST and MCP
-    hippocampus backup ...      keep a copy of the base in a remote repository
+    hippocampus backup ...      keep a copy of the base in a remote repository,
+                                and bring the base back from it
 
 Every command reads the same environment variables as the server; see
 :mod:`hippocampus_memory.config`. Options given on the command line override
@@ -29,11 +30,17 @@ from . import __version__
 from .api.identity import new_token
 from .backup import CONFLICT, ERROR, BackupSync
 from .bootstrap import create_base
-from .composition import build_backup, build_service, content_paths
+from .composition import build_backup, build_service, content_paths, restore_from_backup
 from .config import ConfigurationError, Settings
 from .domain.errors import HippocampusError, StorageError
 from .storage.git import CliGit
-from .storage.remote import OUTSIDE_AUTHOR_ID, RemoteGit, has_credential
+from .storage.remote import (
+    OUTSIDE_AUTHOR_ID,
+    RemoteGit,
+    has_credential,
+    is_empty_folder,
+    redact,
+)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -113,6 +120,12 @@ def _build_parser() -> argparse.ArgumentParser:
     status = backup_commands.add_parser("status", help="tell how the backup stands")
     _add_base(status)
     status.set_defaults(handler=_backup_status)
+
+    restore = backup_commands.add_parser(
+        "restore", help="bring the base back from its remote into an empty folder"
+    )
+    _add_base(restore)
+    restore.set_defaults(handler=_backup_restore)
     return parser
 
 
@@ -270,6 +283,22 @@ def _backup_status(args: argparse.Namespace) -> int:
     finally:
         service.close()
         index.close()
+
+
+def _backup_restore(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    if settings.backup_remote is None:
+        print("No backup remote is configured: set HIPPOCAMPUS_BACKUP_REMOTE.")
+        return 1
+    root = settings.base_path.expanduser()
+    if not is_empty_folder(root):
+        print(f"{root} already holds files; a base is brought back only into an empty folder.")
+        return 0
+    if restore_from_backup(dataclasses.replace(settings, base_path=root)):
+        print(f"Brought the base back from {redact(settings.backup_remote)} into {root}.")
+    else:
+        print(f"The remote {redact(settings.backup_remote)} has nothing yet; {root} stays empty.")
+    return 0
 
 
 def _serve(args: argparse.Namespace) -> int:

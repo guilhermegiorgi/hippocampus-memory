@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import os
+import shutil
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -42,6 +43,9 @@ OUTSIDE_MESSAGE = "changes made outside the service"
 EMAIL_DOMAIN = f"sync.{DEFAULT_EMAIL_DOMAIN}"
 
 _GIT_TIMEOUT_SECONDS = 60
+
+#: Longest a clone of the whole base may take, in seconds.
+CLONE_TIMEOUT_SECONDS = 600
 
 
 class MergeConflict(StorageError):
@@ -129,7 +133,12 @@ def git_environment(token: str | None, url: str) -> dict[str, str]:
 
 
 def run_git(
-    root: Path, args: list[str], environment: dict[str, str], check: bool = True
+    root: Path,
+    args: list[str],
+    environment: dict[str, str],
+    check: bool = True,
+    *,
+    timeout: float = _GIT_TIMEOUT_SECONDS,
 ) -> subprocess.CompletedProcess[str]:
     """Run one git command in the repository at ``root``."""
     command = ["git", "-C", str(root), *args]
@@ -138,7 +147,7 @@ def run_git(
             command,
             capture_output=True,
             text=True,
-            timeout=_GIT_TIMEOUT_SECONDS,
+            timeout=timeout,
             env=environment,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -146,6 +155,114 @@ def run_git(
     if check and result.returncode != 0:
         raise StorageError(f"git {' '.join(args)} failed: {result.stderr.strip()}")
     return result
+
+
+def is_empty_folder(root: Path) -> bool:
+    """Tell whether ``root`` is missing or holds nothing at all."""
+    root = Path(root)
+    return not root.exists() or (root.is_dir() and not any(root.iterdir()))
+
+
+def clone_into(
+    root: Path, url: str, *, branch: str | None = None, token: str | None = None
+) -> bool:
+    """Fill the empty folder ``root`` with a clone of the remote at ``url``.
+
+    This is how a base comes back from its backup: on a new machine, or in a
+    container whose disk was wiped. The remote keeps the name the backup uses,
+    so the next sync goes on from the clone as if nothing had happened.
+
+    Returns ``False``, and leaves the folder empty, when the remote has no
+    commit on ``branch`` yet (a repository just created on GitHub): there is
+    nothing to bring back, and the base is created as new. ``branch`` defaults
+    to the branch the remote checks out, or to its only branch. Raises
+    :class:`StorageError` when ``root`` holds anything, when the address
+    carries a credential, when the remote cannot be reached, or when it has
+    several branches and none is named.
+    """
+    if has_credential(url):
+        raise StorageError(
+            "the remote address carries a user name or a password; give the address"
+            " without them and pass the token as HIPPOCAMPUS_BACKUP_TOKEN"
+        )
+    root = Path(root)
+    if not is_empty_folder(root):
+        raise StorageError(
+            f"{root} is not empty; a base is brought back from its backup only into an"
+            " empty folder, so that nothing in it is overwritten"
+        )
+    root.mkdir(parents=True, exist_ok=True)
+    environment = git_environment(token, url)
+    listing = run_git(root, ["ls-remote", "--symref", url], environment, check=False)
+    if listing.returncode != 0:
+        raise StorageError(
+            "could not read the backup remote: "
+            + (listing.stderr.strip() or listing.stdout.strip())
+        )
+    branches, checked_out = _remote_branches(listing.stdout)
+    if branch is None:
+        if checked_out in branches:
+            branch = checked_out
+        elif len(branches) == 1:
+            branch = branches[0]
+        elif branches:
+            raise StorageError(
+                "the backup remote has several branches and does not say which holds the"
+                f" base ({', '.join(sorted(branches))}); name it in HIPPOCAMPUS_BACKUP_BRANCH"
+            )
+    if branch is None or branch not in branches:
+        return False
+    # The clone is made beside the base and moved in only once it is whole. A
+    # clone cut short (a timeout, a killed container) then leaves the base
+    # folder empty, and the next start tries again, instead of leaving half a
+    # repository that would be taken for a base.
+    staging = root.parent / f".{root.name}.restoring"
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    try:
+        run_git(
+            staging,
+            ["clone", "--quiet", "--origin", REMOTE_NAME, "--branch", branch, url, "."],
+            environment,
+            timeout=CLONE_TIMEOUT_SECONDS,
+        )
+        checked = run_git(
+            staging, ["rev-parse", "--verify", "--quiet", "HEAD"], environment, check=False
+        )
+        if checked.returncode != 0:
+            raise StorageError("the clone of the backup remote checked out nothing")
+        for entry in staging.iterdir():
+            shutil.move(str(entry), str(root / entry.name))
+    except BaseException:
+        # Whatever was moved already goes too: the base folder is left empty.
+        for entry in root.iterdir():
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                entry.unlink(missing_ok=True)
+        raise
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return True
+
+
+def _remote_branches(listing: str) -> tuple[list[str], str | None]:
+    """Read the output of ``git ls-remote --symref``.
+
+    Returns the branches of the remote and the branch its ``HEAD`` names,
+    which may be one that does not exist.
+    """
+    branches: list[str] = []
+    checked_out: str | None = None
+    for line in listing.splitlines():
+        if line.startswith("ref: ") and line.endswith("\tHEAD"):
+            target = line.removeprefix("ref: ").split("\t", 1)[0]
+            checked_out = target.removeprefix("refs/heads/")
+            continue
+        parts = line.split("\t", 1)
+        if len(parts) == 2 and parts[1].startswith("refs/heads/"):
+            branches.append(parts[1].removeprefix("refs/heads/"))
+    return branches, checked_out
 
 
 class RemoteGit:

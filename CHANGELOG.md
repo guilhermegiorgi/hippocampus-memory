@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.6.0 (2026-12-18)
+
+### Added
+
+- The service brings a base back from its backup. When it starts with
+  `HIPPOCAMPUS_BACKUP_REMOTE` set and an empty base folder, it clones the base
+  from the remote, history included, before anything else, and the backup goes
+  on from there. `hippocampus backup restore` does the same by hand. A folder
+  that holds anything is never touched; a remote that cannot be reached stops
+  the start instead of creating a new base beside the backup.
+
+- The image is published to the GitHub Container Registry for x86 and ARM
+  machines, at every release and on the main branch:
+  `ghcr.io/guilhermegiorgi/hippocampus-memory`.
+
+- A documentation site, published by GitHub Pages from `docs/`, in English and
+  Portuguese: hosting for free (Oracle Always Free, a computer at home with
+  Cloudflare Tunnel), connecting each client (Claude, ChatGPT, Gemini, Notion,
+  Codex), embeddings at no cost with Ollama or Gemini, and reading the memory
+  in Obsidian.
+
+### Fixed
+
+- A container started with an empty volume and a backup remote that already
+  held a base created a new base, whose history had nothing in common with the
+  remote, and the backup then failed on every attempt.
+
 ## 0.5.0 (2026-12-14)
 
 ### Added

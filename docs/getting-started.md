@@ -1,3 +1,9 @@
+---
+title: Getting started
+parent: English
+nav_order: 1
+---
+
 # Your first Hippocampus memory
 
 [Leia em português](primeiros-passos.md)
@@ -148,20 +154,20 @@ move the folder to a machine that stays online.
    If the base already uses Git, include the hidden `.git` directory
    to preserve its history.
 2. Install Hippocampus on the destination using the
-   [deployment guide](../server/README.md#deploying-on-a-server). For
+   [deployment guide](https://github.com/guilhermegiorgi/hippocampus-memory/blob/main/server/README.md#deploying-on-a-server). For
    Docker, put the copy in `/data/base` on the persistent volume. Keep
    authentication enabled and store credentials outside the base.
 3. Set up an HTTPS address for remote access. Change the client URL to
    your new `https://your-domain/mcp` endpoint and use a credential from
    the new installation. For hosted connectors that require OAuth, follow
-   the [OAuth setup guide](../server/README.md#connecting-a-hosted-mcp-client-oauth).
+   the [OAuth setup guide](https://github.com/guilhermegiorgi/hippocampus-memory/blob/main/server/README.md#connecting-a-hosted-mcp-client-oauth).
 4. Find your first preference again over the remote MCP connection. After
    you verify the note, send new writes to the server and keep your local
    copy as a migration backup.
 
 If you already used tasks on the local server, they travel with the
 notes. Inboxes, registered agents, OAuth state, and ingested documents
-have their own stores. See the [server reference](../server/README.md)
+have their own stores. See the [server reference](https://github.com/guilhermegiorgi/hippocampus-memory/blob/main/server/README.md)
 if those stores are part of the installation you want to move.
 
 Client references:

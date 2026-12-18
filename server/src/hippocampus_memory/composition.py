@@ -7,6 +7,7 @@ build them the same way.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 
 from .backup import BackupSync
@@ -23,9 +24,17 @@ from .storage.embeddings import Embedder, HttpEmbedder, provider_named
 from .storage.git import CliGit, GitBackend
 from .storage.inbox import InboxStore
 from .storage.note_vectors import NoteVectorStore
-from .storage.remote import OUTSIDE_AUTHOR_ID, OUTSIDE_MESSAGE, RemoteGit
+from .storage.remote import (
+    OUTSIDE_AUTHOR_ID,
+    OUTSIDE_MESSAGE,
+    RemoteGit,
+    clone_into,
+    is_empty_folder,
+)
 from .storage.search import SearchIndex
 from .storage.vectors import VectorStore
+
+logger = logging.getLogger(__name__)
 
 #: Files at the root of a base that are part of its content.
 _ROOT_FILES = ("handoff.md", HANDOFFS_FOLDER, "AGENTS.md", "CLAUDE.md", TYPES_FILENAME)
@@ -102,6 +111,31 @@ def content_paths(base: BrainBase) -> list[str]:
     hand in one of these paths is committed before the base is pushed.
     """
     return [*base.layout.scan_folders, *base.layout.fixed_files, *_ROOT_FILES]
+
+
+def restore_from_backup(settings: Settings) -> bool:
+    """Bring the base back from its remote when the base folder is empty.
+
+    A container whose disk was wiped, or a new machine, starts with an empty
+    folder and a backup remote in its configuration. Without this, a new base
+    would be created there, and its history would have nothing in common with
+    the one on the remote. Returns ``True`` when the base was cloned, and
+    ``False`` when there is no remote, when the folder already holds something,
+    or when the remote has nothing yet. Raises :class:`StorageError` when the
+    remote cannot be reached, so that the service does not start on a base
+    that is not the one its owner keeps.
+    """
+    if settings.backup_remote is None or not is_empty_folder(settings.base_path):
+        return False
+    restored = clone_into(
+        settings.base_path,
+        settings.backup_remote,
+        branch=settings.backup_branch,
+        token=settings.backup_token,
+    )
+    if restored:
+        logger.info("Brought the base back from its backup into %s.", settings.base_path)
+    return restored
 
 
 def build_backup(settings: Settings, service: BrainService) -> BackupSync | None:
