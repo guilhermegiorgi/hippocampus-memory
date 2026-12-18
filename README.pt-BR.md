@@ -25,6 +25,13 @@ sua primeira nota, conectar qualquer um dos dois clientes ao MCP local e
 levar a mesma memória para um servidor quando precisar de acesso remoto.
 [English guide](docs/getting-started.md).
 
+O [site de documentação](https://guilhermegiorgi.github.io/hippocampus-memory/) explica também como
+[hospedar de graça](docs/hospedagem.md) (Oracle Always Free, ou o seu
+computador com Cloudflare Tunnel), [conectar cada cliente](docs/conectar-clientes.md)
+(Claude, ChatGPT, Gemini, Notion, Codex), usar
+[embeddings sem custo](docs/embeddings-sem-custo.md) com o Ollama e
+[ler a memória no Obsidian](docs/ler-no-obsidian.md).
+
 ## Demonstração de 5 minutos
 
 Com Docker, Git e Bash, rode a demonstração na raiz do repositório:

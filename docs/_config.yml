@@ -1,0 +1,36 @@
+# The documentation site, published by GitHub Pages from this folder.
+# https://guilhermegiorgi.github.io/hippocampus-memory/
+
+title: Hippocampus
+description: >-
+  Long-term memory for AI agents: a Markdown base that every agent reads and
+  writes, with history in Git, over REST and MCP.
+url: https://guilhermegiorgi.github.io
+baseurl: /hippocampus-memory
+
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+plugins:
+  - jekyll-remote-theme
+  - jekyll-seo-tag
+
+color_scheme: dark
+search_enabled: true
+heading_anchors: true
+back_to_top: true
+back_to_top_text: "Back to top / Voltar ao topo"
+
+aux_links:
+  "GitHub":
+    - "https://github.com/guilhermegiorgi/hippocampus-memory"
+aux_links_new_tab: true
+
+gh_edit_link: true
+gh_edit_link_text: "Edit this page on GitHub"
+gh_edit_repository: "https://github.com/guilhermegiorgi/hippocampus-memory"
+gh_edit_branch: "main"
+gh_edit_source: docs
+gh_edit_view_mode: "tree"
+
+footer_content: >-
+  Hippocampus is open source under the Apache 2.0 license.
+  <a href="https://github.com/guilhermegiorgi/hippocampus-memory">Source on GitHub</a>.
