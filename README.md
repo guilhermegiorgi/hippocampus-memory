@@ -23,6 +23,12 @@ The [beginner guide](docs/getting-started.md) walks through your first note,
 local MCP setup for both clients, and moving the same memory to a server
 when you need remote access. [Guia em português](docs/primeiros-passos.md).
 
+The [documentation site](https://guilhermegiorgi.github.io/hippocampus-memory/) also covers
+[hosting for free](docs/hosting.md) (Oracle Always Free, or your own computer
+with Cloudflare Tunnel), [connecting each client](docs/clients.md) (Claude,
+ChatGPT, Gemini, Notion, Codex), [embeddings at no cost](docs/embeddings.md)
+with Ollama, and [reading the memory in Obsidian](docs/obsidian.md).
+
 ## 5-minute quickstart
 
 From a checkout of this repository, run the demo with Docker, Git, and Bash:

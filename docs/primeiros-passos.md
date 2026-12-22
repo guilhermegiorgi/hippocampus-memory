@@ -1,3 +1,9 @@
+---
+title: Primeiros passos
+parent: Português
+nav_order: 1
+---
+
 # Sua primeira memória no Hippocampus
 
 [Read in English](getting-started.md)
@@ -149,20 +155,20 @@ dispositivos, leve a pasta para uma máquina que fique ligada.
 1. Feche as sessões que escrevem na base e faça uma cópia da pasta.
    Se ela já usa Git, inclua a pasta oculta `.git` para preservar o histórico.
 2. Instale o Hippocampus no destino pelo
-   [guia de deploy](../server/README.md#deploying-on-a-server). No Docker,
+   [guia de deploy](https://github.com/guilhermegiorgi/hippocampus-memory/blob/main/server/README.md#deploying-on-a-server). No Docker,
    coloque a cópia em `/data/base` no volume persistente. Mantenha a
    autenticação ativa e configure as credenciais fora dessa pasta.
 3. Configure um endereço HTTPS para acesso remoto. Troque o endereço
    local nos clientes pelo novo `https://seu-dominio/mcp`, usando a
    credencial da instalação nova. Para conectores hospedados que exigem
-   OAuth, siga a [configuração de OAuth](../server/README.md#connecting-a-hosted-mcp-client-oauth).
+   OAuth, siga a [configuração de OAuth](https://github.com/guilhermegiorgi/hippocampus-memory/blob/main/server/README.md#connecting-a-hosted-mcp-client-oauth).
 4. Busque de novo a primeira preferência pelo MCP remoto. Depois de
    conferir a nota, use o servidor como destino das novas gravações e
    guarde a cópia local como backup dessa migração.
 
 Se você já usava tarefas no servidor local, elas acompanham as notas.
 Inbox, cadastros de agentes, OAuth e documentos ingeridos têm armazenamentos
-próprios. Consulte o [guia do servidor](../server/README.md) para transferir
+próprios. Consulte o [guia do servidor](https://github.com/guilhermegiorgi/hippocampus-memory/blob/main/server/README.md) para transferir
 esses dados quando eles fizerem parte da sua instalação.
 
 Referências dos clientes:

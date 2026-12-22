@@ -980,10 +980,34 @@ last push: 2026-12-03T18:20:41+00:00
 
 `GET /v1/backup` returns the same over REST, and `/health` reports the state.
 
-One file is not in git and belongs in a separate backup:
-`.hippocampus/agents.json`, which holds the agents created through the service.
-Without it, those agents lose access and have to be created again. The rest of
-that folder is the search index, which is rebuilt at any time.
+### Bringing the base back
+
+When the service starts with a backup remote and an **empty** base folder, it
+clones the base from the remote before anything else, history included, and the
+backup goes on from there. That is a new machine, a container whose disk was
+wiped, or a host that gives no disk that lasts. The same by hand:
+
+```console
+$ HIPPOCAMPUS_BACKUP_REMOTE=https://github.com/guilhermegiorgi/brain.git \
+  HIPPOCAMPUS_BACKUP_TOKEN=<the token> hippocampus backup restore --base ~/brain
+Brought the base back from https://github.com/guilhermegiorgi/brain.git into /home/gg/brain.
+```
+
+- **Only an empty folder is filled.** A folder that holds anything is left as
+  it is, so nothing is ever overwritten.
+- **A remote with nothing yet** (a repository just created) leaves the folder
+  empty, and the container creates a new base there, as without a backup.
+- **A remote that cannot be reached stops the start**, with the reason in the
+  log. Starting on a new, empty base would give it a history with nothing in
+  common with the backup.
+
+What is not in git does not come back, because it is not part of the base:
+the agents created through the service (`agents.json`), the inbox, the feed of
+changes, the OAuth grants and the documents ingested for search. Back up the
+data folder for those. On a host whose disk does not last, declare the agents in
+`HIPPOCAMPUS_AGENTS`, which is a variable and survives, and expect the inbox and
+the feed to start empty after each restart. The search index and the vectors of
+the notes are rebuilt from the files.
 
 ## Deploying on a server
 
@@ -1067,7 +1091,8 @@ Four more things to keep in mind:
   is the search index.
 - For another owner of the files, start the container with `--user <uid>:<gid>`.
 - The agents created through the service are kept in `agents.json` in the same
-  folder, and are not in git. Back that file up with the base.
+  folder, and are not in git. Back that file up with the base
+  ([Bringing the base back](#bringing-the-base-back) says what else is not).
 
 ## How the code is organized
 
