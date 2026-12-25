@@ -50,7 +50,7 @@ _ISO_DATE = re.compile(r"\b\d{4}-\d{2}(?:-\d{2})?\b")
 _DAY_MONTH = re.compile(r"\b\d{1,2}/\d{1,2}\b")
 _YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
 _PARENS = re.compile(r"\(([^()]*)\)")
-#: A word: letters and digits, with inner hyphens or apostrophes ("agente-rtv").
+#: A word: letters and digits, with inner hyphens or apostrophes ("agente-acme").
 _WORD = re.compile(r"[^\W_]+(?:[-'’][^\W_]+)*")
 
 

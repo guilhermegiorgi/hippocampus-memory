@@ -49,7 +49,7 @@ def test_the_forms_of_one_word_meet(one: str, other: str):
 def test_a_short_word_is_never_cut_into_another():
     """A stem below four letters would make different words meet."""
     assert stem("ação") == "acao"
-    assert stem("orbe") == "orbe"
+    assert stem("nave") == "nave"
     assert fold("Decisão") == "decisao"
 
 

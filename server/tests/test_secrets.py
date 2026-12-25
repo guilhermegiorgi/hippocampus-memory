@@ -38,7 +38,7 @@ def test_credentials_are_detected(text: str, pattern: str):
         "password: <the vault entry>",
         "secret: ${VAULT_SECRET}",
         "api_key: REDACTED",
-        "key: [[connected-accounts]]",
+        "key: [[shared-logins]]",
         "Contact: +55 11 99999-9999",
         "Commit 4361438cc5 was pushed to main",
         "The deploy token was rotated on Monday",
