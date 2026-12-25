@@ -109,7 +109,7 @@ def test_shared_workstream_without_repos_does_not_route_scoped_tasks_to_a_projec
         status="active",
     )
     for task, scope, body in [
-        ("another-project-task", "/demo/synkos", "Only belongs to the other project."),
+        ("another-project-task", "/demo/warehouse", "Only belongs to the other project."),
         ("linked-fieldwork-task", "/demo/fieldwork", "For [[fieldwork]]."),
         ("unscoped-task", None, "Work shared in this front."),
     ]:

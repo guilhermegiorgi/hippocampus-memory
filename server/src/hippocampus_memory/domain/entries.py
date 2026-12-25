@@ -1,7 +1,7 @@
 """Entries of the daily timeline.
 
 A daily note is a list of bullets that start with a clock time, as in
-``- 09:41–09:52 Deployed version 1.2 → [[staffly-deploy]]``. A bullet may be
+``- 09:41–09:52 Deployed version 1.2 → [[catalogue-deploy]]``. A bullet may be
 followed by indented lines, which continue it.
 """
 

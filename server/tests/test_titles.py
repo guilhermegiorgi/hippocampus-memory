@@ -9,22 +9,22 @@ from hippocampus_memory.rules.titles import exceptions_from, title_issues, title
 #: Titles in the shapes the convention asks for: the plain name of an area or a
 #: product, and children titled "Área: assunto". Made up for the test.
 GOOD_TITLES = [
-    "Squad de agentes",
-    "Squad de agentes: estado em novembro (histórico)",
-    "Squads marketing e P&D: divisão de trabalho",
-    "Jev",
+    "Equipe de vendas",
+    "Equipe de vendas: estado em maio (histórico)",
+    "Compras e P&D: divisão de trabalho",
+    "Zip",
     "Acme Startups",
-    "Curso de IA para o agro",
-    "Escola Norte: aula T12, marketing pessoal e portfólio",
-    "Escola Norte: aula T8, vídeos com IA",
+    "Curso de pães para iniciantes",
+    "Escola Norte: turma B7, leitura e redação",
+    "Escola Norte: turma C3, vídeos com IA",
     "Instagram da loja: métricas",
     "Site exemplo.com",
     "Padaria: Pix no tablet",
-    "Hippocampus: melhorias do serviço",
-    "API Parallel",
-    "We.Go: contrato QUICK",
+    "Estoque: melhorias do serviço",
+    "API Horizonte",
+    "Vi.La: contrato ANUAL",
     "Serviço de RAG",
-    "Pós em IA para gestores",
+    "Oficina de IA para padeiros",
     "Base de conhecimento do WhatsApp",
 ]
 
@@ -97,7 +97,7 @@ def test_the_lint_reports_a_workstream_that_breaks_the_rule(service, owner):
     )
     service.write_note(
         owner,
-        "ser",
+        "escola-norte",
         "workstream",
         "# Keep Escola Norte classes in 2027\n\nAs aulas.",
         fields={"status": "active"},
@@ -106,7 +106,7 @@ def test_the_lint_reports_a_workstream_that_breaks_the_rule(service, owner):
     report = service.lint()
     titles = [issue for issue in report["issues"] if issue["code"] == "workstream-title"]
 
-    assert [issue["path"] for issue in titles] == ["workstreams/active/ser.md"]
+    assert [issue["path"] for issue in titles] == ["workstreams/active/escola-norte.md"]
     assert titles[0]["severity"] == "warning"
     assert report["summary"]["workstream-title"] == 1
 
@@ -133,20 +133,20 @@ def test_the_lint_reads_exceptions_from_the_index(service, owner, base_root):
 def test_writing_a_workstream_warns_without_blocking(service, owner):
     result = service.write_note(
         owner,
-        "ser",
+        "escola-norte",
         "workstream",
         "# Keep Escola Norte classes in 2027\n\nAs aulas.",
         fields={"status": "active"},
     )
 
-    assert result["note"]["id"] == "ser"
+    assert result["note"]["id"] == "escola-norte"
     assert [warning["code"] for warning in result["warnings"]] == ["workstream-title"]
     assert result["warnings"][0]["severity"] == "warning"
 
 
 def test_a_good_title_or_another_type_writes_without_warnings(service, owner):
     good = service.write_note(
-        owner, "ser", "workstream", "# Escola Norte\n\nAs aulas.", fields={"status": "active"}
+        owner, "escola", "workstream", "# Escola Norte\n\nAs aulas.", fields={"status": "active"}
     )
     other = service.write_note(owner, "acme", "org", "# Keep the 2027 deal\n\nA client.")
 

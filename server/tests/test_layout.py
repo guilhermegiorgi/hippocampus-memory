@@ -26,7 +26,7 @@ def note_at(tmp_path: Path, relative_path: str, frontmatter: str = "type: org") 
     "note_id, valid",
     [
         ("acme", True),
-        ("staffly-deploy", True),
+        ("catalogue-deploy", True),
         ("t12", True),
         ("2026-01-31", True),
         ("ana--atlas--pricing--2026-01-31", True),
