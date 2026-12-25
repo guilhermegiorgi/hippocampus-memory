@@ -22,8 +22,8 @@ details and credentials out of public issues and pull requests.
 - **OAuth delegates the selected agent's role.** The consent page accepts
   an agent token and the authorization code flow requires PKCE S256.
   Access tokens expire in one hour and refresh tokens rotate. Reuse of a
-  rotated refresh token revokes the grant. Revoking the underlying agent
-  also invalidates its grants. Use HTTPS and approve only a connection you
+  rotated refresh token revokes the grant. Revoking the underlying agent, or
+  changing its token, also invalidates its grants. Use HTTPS and approve only a connection you
   initiated. OAuth is enabled by configuring the public URL.
 - **Operators control storage and network exposure.** Keep the data volume,
   agent configuration, and Git backup private. Git retains historical

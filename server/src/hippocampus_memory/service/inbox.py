@@ -25,6 +25,7 @@ from ..rules.auth import Agent, Role
 from ..rules.scope import matches_any, normalize_scope
 from ..rules.secrets import find_secrets
 from ..rules.session import normalize_session, sessions_match
+from ..rules.signature import declared
 from ..storage.inbox import Message
 from .memory import MemoryOperations
 
@@ -91,6 +92,10 @@ class InboxOperations(MemoryOperations):
         first; the recipient's other sessions see it set apart. It routes and
         never authorizes, and sending to oneself stays refused even with a
         session: the session is not an identity.
+
+        The message carries what the sender's own session declared, in
+        ``from_scope``, ``from_persona`` and ``from_session``. They say who is
+        writing and where to answer, and never choose who reads it.
         """
         text = body.strip()
         if not text:
@@ -126,6 +131,9 @@ class InboxOperations(MemoryOperations):
                     now=self._now(),
                     scope=self._check_scope(scope),
                     session=addressed,
+                    from_scope=declared(agent.scope),
+                    from_persona=declared(agent.persona),
+                    from_session=declared(agent.session),
                 )
             except ValueError as exc:
                 raise BadRequestError(str(exc)) from exc

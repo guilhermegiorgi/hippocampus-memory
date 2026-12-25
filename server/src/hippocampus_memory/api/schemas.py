@@ -773,6 +773,19 @@ class MessageRecord(BaseModel):
     session: str | None = Field(
         default=None, description="The session of the recipient the sender addressed, if any."
     )
+    from_scope: str | None = Field(
+        default=None,
+        description="The project the sender's session declared, if any. An answer meant for that"
+        " session gives it as its `scope`.",
+    )
+    from_persona: str | None = Field(
+        default=None, description="The persona the sender's session declared, if any."
+    )
+    from_session: str | None = Field(
+        default=None,
+        description="The label of the sender's session, if it declared one. An answer meant for"
+        " it alone gives it as its `session`.",
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 

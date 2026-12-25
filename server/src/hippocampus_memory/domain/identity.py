@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 #: Shortest token accepted. Shorter tokens are too easy to guess.
@@ -51,6 +51,12 @@ class Agent:
     #: The id used as ``author`` in notes and as the author of git commits.
     id: str
     role: Role
+    #: What the session said about itself: the path of its project, the function
+    #: it acts under and its own label. Declared by the client and never checked,
+    #: so two sessions of one agent are the same agent and compare equal.
+    scope: str | None = field(default=None, compare=False)
+    persona: str | None = field(default=None, compare=False)
+    session: str | None = field(default=None, compare=False)
 
     def to_dict(self) -> dict[str, str]:
         """Return the agent as the JSON payload used by both adapters."""

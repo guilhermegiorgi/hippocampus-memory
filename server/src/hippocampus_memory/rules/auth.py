@@ -137,6 +137,12 @@ class StaticTokenStore:
         """Return the declared agent with this id, or ``None``."""
         return next((agent for agent in self._agents.values() if agent.id == agent_id), None)
 
+    def digest_of(self, agent_id: str) -> bytes | None:
+        """Return the digest of the token of a declared agent, or ``None``."""
+        return next(
+            (digest for digest, agent in self._agents.items() if agent.id == agent_id), None
+        )
+
     def agents(self) -> list[Agent]:
         """Return the declared agents, without any token."""
         return list(self._agents.values())

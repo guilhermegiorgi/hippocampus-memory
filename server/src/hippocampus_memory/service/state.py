@@ -16,6 +16,7 @@ from ..domain.errors import BadRequestError
 from ..domain.identity import Agent
 from ..domain.timeutil import timestamp
 from ..rules.scope import matches_any, read_scopes
+from ..rules.signature import sign
 from ..rules.state import latest_state, place_state, render_state, state_problem
 from ..rules.validation import validate_text
 from .memory import MemoryOperations
@@ -68,7 +69,7 @@ class StateOperations(MemoryOperations):
                     " only a workstream has a State"
                 )
             now = self._now()
-            attribution = agent.id + (f"; {source_text}" if source_text else "")
+            attribution = sign(agent, source_text)
             block = render_state(timestamp(now), text, next_text, open_text, attribution)
             self._reject(validate_text(block, self._known_ids(), self.limits.max_entry_bytes))
             body, replaced = place_state(note.body, block, agent.id, now.date().isoformat())

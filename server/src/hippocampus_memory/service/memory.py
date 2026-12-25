@@ -26,6 +26,7 @@ from ..rules.digest import RULES_DIGEST
 from ..rules.lint import lint_base
 from ..rules.passages import best_passage
 from ..rules.scope import GENERAL_HANDOFF, handoff_path, normalize_scope
+from ..rules.signature import sign
 from ..rules.tasks import assignee_of
 from ..rules.titles import exceptions_from, title_issues
 from ..rules.validation import Issue, validate_note, validate_text
@@ -272,9 +273,10 @@ class MemoryOperations(TaskOperations):
 
         This is the write every role may use on any note. ``target`` is the id
         of the note, or ``timeline`` to write in the daily note of ``day``
-        (today by default). An entry in a note carries the time and the author::
+        (today by default). An entry in a note carries the time, the author and
+        the project its session declared::
 
-            - 2026-01-31 09:41 Deployed version 1.2 (atlas; observed: health check)
+            - 2026-01-31 09:41 Deployed version 1.2 (atlas; @acme; observed: health check)
 
         ``source`` says who informed or how the fact was checked. An entry in
         the daily timeline carries the clock time and the same attribution, so
@@ -289,7 +291,7 @@ class MemoryOperations(TaskOperations):
             now = self._now()
             issues = validate_text(text, self._known_ids(), self.limits.max_entry_bytes)
             self._reject(issues)
-            attribution = agent.id + (f"; {source_text}" if source_text else "")
+            attribution = sign(agent, source_text)
             if target in DAY_TARGETS:
                 written = self._append_to_day(agent, now, text, day, attribution)
                 return {**written, "follow_up": self._follow_up(*extract_links(text))}
@@ -523,7 +525,7 @@ class MemoryOperations(TaskOperations):
             change = self._note_change(note.id, note.type, note.frontmatter, None)
             self.base.remove(note.relative_path)
             self.index.remove(note.relative_path)
-            commit = self._commit([note.path], f"delete_note: {note.id} ({reason})", agent.id)
+            commit = self._commit([note.path], f"delete_note: {note.id} ({reason})", agent)
             self._record_change(
                 agent=agent,
                 **{**change, "title": f"deleted the {note.type} {note.id}: {reason}"},
@@ -588,7 +590,7 @@ class MemoryOperations(TaskOperations):
             result = {
                 "path": relative_path,
                 "scope": session,
-                "commit": self._commit([path], "set_handoff", agent.id),
+                "commit": self._commit([path], "set_handoff", agent),
             }
             self._record_change(
                 kind="note", changed_id="handoff", agent=agent, title="wrote the session handoff"

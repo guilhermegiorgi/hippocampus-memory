@@ -56,6 +56,12 @@ class Message:
     #: sender named one. Only that session is shown it first; the others of
     #: the same agent see it set apart.
     session: str | None = None
+    #: What the session that sent it declared about itself: its project, the
+    #: function it acts under and its label. It says which of the sender's
+    #: sessions wrote, and where an answer goes; it proves nothing.
+    from_scope: str | None = None
+    from_persona: str | None = None
+    from_session: str | None = None
 
     @property
     def is_read(self) -> bool:
@@ -74,6 +80,9 @@ class Message:
             "read_at": self.read_at,
             "scope": self.scope,
             "session": self.session,
+            "from_scope": self.from_scope,
+            "from_persona": self.from_persona,
+            "from_session": self.from_session,
         }
 
 
@@ -108,6 +117,10 @@ class InboxStore:
                     scope=item.get("scope"),
                     # Likewise for sessions.
                     session=item.get("session"),
+                    # And for what the sender declared.
+                    from_scope=item.get("from_scope"),
+                    from_persona=item.get("from_persona"),
+                    from_session=item.get("from_session"),
                 )
                 for item in data["messages"]
             ]
@@ -148,6 +161,9 @@ class InboxStore:
         now: dt.datetime,
         scope: str | None = None,
         session: str | None = None,
+        from_scope: str | None = None,
+        from_persona: str | None = None,
+        from_session: str | None = None,
     ) -> Message:
         """Store a new message and return it.
 
@@ -170,6 +186,9 @@ class InboxStore:
                 created_at=created_at,
                 scope=scope,
                 session=session,
+                from_scope=from_scope,
+                from_persona=from_persona,
+                from_session=from_session,
             )
             self._messages.append(message)
             self._save()

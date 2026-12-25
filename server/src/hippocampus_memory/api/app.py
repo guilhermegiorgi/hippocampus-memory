@@ -21,6 +21,7 @@ pushes what is still waiting when the application stops.
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import logging
 from collections.abc import AsyncIterator
 
@@ -31,7 +32,7 @@ from ..composition import build_backup, build_service, restore_from_backup
 from ..config import ConfigurationError, Settings
 from ..rules.auth import Agent, CombinedTokenStore, Role
 from ..service.meaning import NoteVectorWorker
-from ..storage.oauth import OAuthStore
+from ..storage.oauth import OAuthStore, TokenHolder, token_mark
 from .http import register_error_handlers, register_routes
 from .identity import BearerTokenMiddleware, RequestIdentity
 from .mcp import build_mcp
@@ -78,13 +79,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     oauth: OAuthStore | None = None
     if settings.public_url is not None and settings.oauth_enabled and declared and store:
 
-        def active_agent(agent_id: str) -> Agent | None:
+        def active_agent(agent_id: str) -> TokenHolder | None:
             """Find an agent that may still act, among those declared and those created."""
-            found = declared.get(agent_id)
-            if found is not None:
-                return found
+            found, digest = declared.get(agent_id), declared.digest_of(agent_id)
+            if found is not None and digest is not None:
+                return TokenHolder(found, token_mark(digest))
             record = service.agents.get(agent_id)
-            return record.agent if record is not None and record.is_active else None
+            if record is None or not record.is_active:
+                return None
+            since = dt.datetime.fromisoformat(record.created_at).timestamp()
+            return TokenHolder(record.agent, token_mark(bytes.fromhex(record.token_sha256)), since)
 
         oauth = OAuthStore(settings.oauth_store_path, active_agent)
         # An OAuth access token is accepted wherever a bearer token is, as the same agent.

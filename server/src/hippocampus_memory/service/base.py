@@ -29,6 +29,7 @@ from ..domain.timeutil import UTC, Clock, load_timezone, parse_date, timestamp
 from ..rules.scope import normalize_scope, read_scopes, scope_problem
 from ..rules.secrets import find_secrets
 from ..rules.session import normalize_session, session_problem
+from ..rules.signature import commit_trailers
 from ..rules.validation import Issue, persona_problem
 from ..storage.agents import AgentRegistry
 from ..storage.base import BrainBase
@@ -382,9 +383,15 @@ class ServiceCore:
 
     # -- Writing ---------------------------------------------------------------
 
-    def _commit(self, paths: Sequence[Path], message: str, agent_id: str) -> str | None:
-        """Commit a write under the agent's name, then tell the listeners."""
-        commit = self.git.commit(paths, message, agent_id)
+    def _commit(self, paths: Sequence[Path], message: str, agent: Agent) -> str | None:
+        """Commit a write under the agent's name, then tell the listeners.
+
+        The author is the agent. The project, the persona and the session it
+        declared close the message, one per line.
+        """
+        trailers = commit_trailers(agent)
+        text = f"{message}\n\n{trailers}" if trailers else message
+        commit = self.git.commit(paths, text, agent.id)
         if commit is not None:
             for listener in self._listeners:
                 listener(commit)
@@ -511,7 +518,7 @@ class ServiceCore:
         self.index.upsert(note)
         result = {
             "path": note.relative_path,
-            "commit": self._commit([note.path], message, agent.id),
+            "commit": self._commit([note.path], message, agent),
             **extra,
         }
         if change is not None:
@@ -557,7 +564,7 @@ class ServiceCore:
             touched.append(existing.path)
         note = self.base.load(relative_path)
         self.index.upsert(note)
-        result = {"note": note, "path": path, "commit": self._commit(touched, message, agent.id)}
+        result = {"note": note, "path": path, "commit": self._commit(touched, message, agent)}
         if change is not None:
             self._record_change(agent=agent, **change)
         return result

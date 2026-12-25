@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.8.0 (2026-12-25)
+
+### Added
+
+- A write says which session made it. One token serves many sessions, and what
+  they wrote was all signed with the same id. The signature of an entry, of a
+  State and of a change to a task now carries the project and the persona the
+  connection declares, as in `(atlas; @acme · reviewer; phone)`. The agent still
+  comes first, so whatever reads the old form reads this one, and the
+  permissions still follow the agent alone. The commit keeps the whole path, the
+  persona and the session (#50).
+
+- A message says which session sent it, in `from_scope`, `from_persona` and
+  `from_session`, so that an answer can reach that session (#50).
+
+### Fixed
+
+- Changing the token of an agent ends the OAuth access the old token approved.
+  An agent that was revoked and created again under the same id got back the
+  connections it had before, and a token changed in the configuration ended
+  none of them. After the update, clients approved before such a change have to
+  connect again (#50).
+
+- A project path with accents is read right when the client sends the header in
+  Latin-1 (#50).
+
 ## 0.7.0 (2026-12-25)
 
 ### Added

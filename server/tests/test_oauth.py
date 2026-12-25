@@ -3,6 +3,7 @@
 import base64
 import dataclasses
 import hashlib
+import json
 from collections.abc import AsyncIterator
 from urllib.parse import parse_qs, urlsplit
 
@@ -14,7 +15,13 @@ from hippocampus_memory.api.app import create_app
 from hippocampus_memory.config import ConfigurationError, Settings
 from hippocampus_memory.domain.identity import Agent, Role
 from hippocampus_memory.domain.timeutil import FixedClock
-from hippocampus_memory.storage.oauth import ACCESS_TTL, OAuthError, OAuthStore, pkce_challenge
+from hippocampus_memory.storage.oauth import (
+    ACCESS_TTL,
+    OAuthError,
+    OAuthStore,
+    TokenHolder,
+    pkce_challenge,
+)
 from test_api import MCP_HEADERS, MCP_INITIALIZE
 
 pytestmark = pytest.mark.anyio
@@ -445,6 +452,64 @@ async def test_revoking_the_agent_ends_its_oauth_access(web):
     assert (await web.get("/v1/context", headers=bearer(tokens))).status_code == 401
 
 
+async def test_an_agent_created_again_does_not_bring_back_the_oauth_access_it_had(web):
+    """Revoking and creating again is how a leaked token is changed.
+
+    What the old token opened has to end with it, the refresh token included.
+    """
+    owner = {"Authorization": f"Bearer {OWNER_TOKEN}"}
+    helper = {"id": "helper", "role": "collaborator"}
+
+    async def refresh(client: dict, tokens: dict) -> httpx.Response:
+        form = {
+            "grant_type": "refresh_token",
+            "client_id": client["client_id"],
+            "refresh_token": tokens["refresh_token"],
+        }
+        return await web.post("/oauth/token", data=form)
+
+    first = (await web.post("/v1/agents", json=helper, headers=owner)).json()["token"]
+    client, tokens = await connect(web, first)
+    pending = await approve(web, client["client_id"], first)
+
+    await web.delete("/v1/agents/helper", headers=owner)
+    second = (await web.post("/v1/agents", json=helper, headers=owner)).json()["token"]
+
+    assert (await web.get("/v1/context", headers=bearer(tokens))).status_code == 401
+    refused = await refresh(client, tokens)
+    assert (refused.status_code, refused.json()["error"]) == (400, "invalid_grant")
+    assert "connect again" in refused.json()["error_description"]
+    assert (await exchange(web, client, pending)).json()["error"] == "invalid_grant"
+
+    client, tokens = await connect(web, second)
+    assert (await web.get("/v1/context", headers=bearer(tokens))).status_code == 200
+    assert (await refresh(client, tokens)).status_code == 200
+
+
+async def test_a_token_changed_in_the_configuration_ends_the_access_it_approved(settings):
+    """The owner is declared in the configuration, so its token is changed there."""
+    first = dataclasses.replace(settings, public_url=PUBLIC)
+    agents = json.loads(first.agents_json)
+    agents[0]["token"] = "another-owner-token-0123456789"
+    changed = dataclasses.replace(first, agents_json=json.dumps(agents))
+
+    async def status(using: Settings, tokens: dict) -> int:
+        app = create_app(using)
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            running_lifespan(app),
+            httpx.AsyncClient(transport=transport, base_url=PUBLIC) as client,
+        ):
+            if not tokens:
+                tokens.update((await connect(client))[1])
+            return (await client.get("/v1/context", headers=bearer(tokens))).status_code
+
+    tokens: dict = {}
+    assert await status(first, tokens) == 200
+    assert await status(first, tokens) == 200, "a restart changes nothing"
+    assert await status(changed, tokens) == 401
+
+
 async def test_an_unknown_or_malformed_token_request_is_refused(web):
     client = await register(web)
 
@@ -467,9 +532,50 @@ async def test_an_unknown_or_malformed_token_request_is_refused(web):
 # -- The store ---------------------------------------------------------------
 
 
-def make_store(tmp_path, clock):
-    agents = {"guilherme": Agent("guilherme", Role.OWNER)}
+def make_store(tmp_path, clock, mark="first", since=None):
+    agents = {"guilherme": TokenHolder(Agent("guilherme", Role.OWNER), mark, since)}
     return OAuthStore(tmp_path / "oauth.json", agents.get, now=lambda: clock[0])
+
+
+def grant_from_before_marks(tmp_path, clock):
+    """Write the file as the version before marks did, with a grant made at ``clock``."""
+    store = make_store(tmp_path, clock)
+    client, _ = store.register_client("Gemini", [REDIRECT], "none")
+    owner = Agent("guilherme", Role.OWNER)
+    code = store.issue_code(client, owner, REDIRECT, challenge_of(), PUBLIC + "/mcp")
+    tokens = store.exchange_code(client, code, REDIRECT, VERIFIER, None)
+    path = tmp_path / "oauth.json"
+    data = json.loads(path.read_text())
+    assert "mark" not in data["grants"][0], "the version before marks reads this file too"
+    del data["marks"]
+    path.write_text(json.dumps(data))
+    return client, tokens
+
+
+def test_a_grant_from_before_marks_ends_when_its_agent_was_created_again_since(tmp_path):
+    """The change of token may have happened before the service learned to notice it."""
+    clock = [1000.0]
+    client, tokens = grant_from_before_marks(tmp_path, clock)
+
+    changed = make_store(tmp_path, clock, "second", since=2000.0)
+
+    assert changed.authenticate(tokens.access_token) is None
+    with pytest.raises(OAuthError, match="connect again"):
+        changed.refresh(client, tokens.refresh_token)
+
+
+@pytest.mark.parametrize("since", [None, 500.0])
+def test_a_grant_from_before_marks_goes_on_when_nothing_changed(tmp_path, since):
+    clock = [1000.0]
+    client, tokens = grant_from_before_marks(tmp_path, clock)
+
+    same = make_store(tmp_path, clock, "first", since)
+    assert same.authenticate(tokens.access_token) is not None
+    renewed = same.refresh(client, tokens.refresh_token)
+
+    # Renewing it writes the mark down, so the next change of token ends it.
+    assert make_store(tmp_path, clock, "first", since).authenticate(renewed.access_token)
+    assert make_store(tmp_path, clock, "second", since).authenticate(renewed.access_token) is None
 
 
 def test_an_access_token_expires_and_the_state_survives_a_restart(tmp_path):
