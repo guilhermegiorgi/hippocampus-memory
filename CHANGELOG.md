@@ -24,6 +24,10 @@
 
 - `lint` reports `state-behind`, `task-idle` and `state-blocks` (#48).
 
+- `examples/hooks/follow.py`, a hook for Claude Code and Codex: it reminds the
+  agent of commits made without a record and, when a turn ends with work
+  unrecorded or a State behind, asks once for it to be settled (#48).
+
 ### Changed
 
 - A State is recognized in more of the forms agents write it: inside a dated

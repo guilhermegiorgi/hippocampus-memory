@@ -354,7 +354,9 @@ def build_mcp(
         Call it during the work, each time where the workstream stands changes: something was
         delivered, decided, blocked or cancelled. The State is what the owner and the next
         session read first, and an entry added with `append_entry` does not change it. The
-        States that were there stay below as history; yours of the same day is updated.
+        States that were there stay below as history. Yours of the same day is updated, so read
+        the current one first and keep what still holds: another session of yours may have
+        written it.
 
         Args:
             workstream_id: The id of the workstream.

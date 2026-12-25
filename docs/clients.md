@@ -128,3 +128,55 @@ short instruction for the custom instructions or system prompt of any client:
 
 The full block for a new agent is in
 [section 17 of the guide](https://github.com/guilhermegiorgi/hippocampus-memory/blob/main/AGENTS.md#17-instru%C3%A7%C3%A3o-para-o-agente-novo).
+
+## Reminders while working (Claude Code and Codex)
+
+An instruction is easy to forget in the middle of a long task. Both clients run
+hooks, and [`examples/hooks/follow.py`](https://github.com/guilhermegiorgi/hippocampus-memory/blob/main/examples/hooks/follow.py)
+is one that notices work nobody recorded. At every third commit without a record
+it reminds the agent. When a turn ends with commits or many edits unrecorded, or
+with a State the service said is behind, it asks the agent, once, to settle that
+first. It needs Python 3 and nothing else: no token and no connection.
+
+Copy the file to a folder of yours, such as `~/.config/hippocampus/`, and add it
+to the hooks you already have:
+
+- **Claude Code**, in `~/.claude/settings.json`:
+
+  ```json
+  {
+    "hooks": {
+      "PostToolUse": [
+        {
+          "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__hippocampus__.*",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "python3 \"$HOME/.config/hippocampus/follow.py\"",
+              "timeout": 5
+            }
+          ]
+        }
+      ],
+      "Stop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "python3 \"$HOME/.config/hippocampus/follow.py\"",
+              "timeout": 5
+            }
+          ]
+        }
+      ]
+    }
+  }
+  ```
+
+- **Codex**, in `~/.codex/hooks.json`: the same block, with the matcher
+  `Bash|apply_patch|mcp__hippocampus__.*`. Then open Codex and approve the hook
+  in `/hooks`: it does not run until you do.
+
+The matcher expects the server to be called `hippocampus` in the client. A
+script that runs an agent and reads its last message can turn the hook off with
+`HIPPOCAMPUS_HOOK=off`; `claude -p` is already left alone.
