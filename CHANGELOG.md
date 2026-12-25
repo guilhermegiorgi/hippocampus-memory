@@ -8,7 +8,7 @@
   stands now, with the next action and what is open. Any agent may use it on any
   workstream. Until now an agent that did not create the note could only append
   entries, which leave the State as it was, so a base full of fresh entries read
-  as out of date. The States written before stay below as history (#48).
+  as out of date. The States written before stay in the note as history (#48).
 
 - `get_context` returns `attention`: what was left behind in the caller's
   project (a State older than the work, idle or overdue tasks, messages unread

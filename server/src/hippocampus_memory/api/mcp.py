@@ -354,9 +354,8 @@ def build_mcp(
         Call it during the work, each time where the workstream stands changes: something was
         delivered, decided, blocked or cancelled. The State is what the owner and the next
         session read first, and an entry added with `append_entry` does not change it. The
-        States that were there stay below as history. Yours of the same day is updated, so read
-        the current one first and keep what still holds: another session of yours may have
-        written it.
+        States that were there stay in the note as history. Read the current one first and keep
+        what still holds: another session may have written it.
 
         Args:
             workstream_id: The id of the workstream.
@@ -369,8 +368,9 @@ def build_mcp(
                 note, so that a session in that project is told when the State falls behind.
 
         Returns:
-            The State as written, the text it `replaced`, if any, the `repos`, the git commit
-            and `follow_up`: the tasks of the workstream that stopped, to update or finish.
+            The State as written, `replaced`: your own State of the same day whose place it
+            took, now a dated entry of the note, the `repos`, the git commit and `follow_up`:
+            the tasks of the workstream that stopped, to update or finish.
         """
         return perform(
             lambda: service.update_state(

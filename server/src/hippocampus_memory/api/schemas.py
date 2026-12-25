@@ -520,7 +520,8 @@ class StateResponse(_Model):
     state: StateRecord
     replaced: str | None = Field(
         default=None,
-        description="The text of the caller's own State of the same day that this one updated.",
+        description="The caller's own State of the same day whose place this one took, now a"
+        " dated entry at the end of the note.",
     )
     repos: list[str] = Field(description="The projects the workstream declares.")
     commit: str | None = Field(default=None, description="Identifier of the git commit, if any.")

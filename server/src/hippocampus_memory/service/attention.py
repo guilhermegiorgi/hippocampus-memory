@@ -278,8 +278,10 @@ class AttentionOperations(ServiceCore):
                     "inbox",
                     f"{len(mine)} unread message{'s' if len(mine) != 1 else ''}",
                     f"unread for over {MESSAGE_WAIT_DAYS} days, the oldest from"
-                    f" {mine[0].sender} on {mine[0].created_at[:10]}. Read them with list_inbox,"
-                    " record in the base what they decide, then mark_messages_read",
+                    f" {mine[0].sender} on {mine[0].created_at[:10]}. Read them with list_inbox."
+                    " For each one about your work, record in the base what it decides and"
+                    " mark it as read by its id; tell the owner about the others, which name"
+                    " no project",
                 )
             )
         # A task nobody holds is nobody's to be reminded of, so whoever works on

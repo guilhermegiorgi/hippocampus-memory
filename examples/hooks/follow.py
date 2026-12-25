@@ -61,8 +61,8 @@ WAITING = {"subagent", "workflow", "teammate", "monitor"}
 
 RECORD = (
     "Record now what was delivered or decided: append_entry on the workstream, or update_task."
-    " If where the work stands changed, call update_state on the workstream; if a decision"
-    " changed tasks, update or close them."
+    " If where the work stands changed, move the State of the workstream too, with"
+    " update_state when you have that tool; if a decision changed tasks, update or close them."
 )
 
 

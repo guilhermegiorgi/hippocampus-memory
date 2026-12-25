@@ -162,20 +162,30 @@ def test_any_agent_updates_the_state_of_a_note_it_did_not_write(service, collabo
     assert note["frontmatter"]["repos"] == [PROJECT]
 
 
-def test_an_agent_that_updates_the_state_again_in_the_day_updates_its_own(
-    service, collaborator, rollout
-):
+def test_the_state_of_the_same_agent_and_day_becomes_an_entry(service, collaborator, rollout):
     at(service, 3, 12)
     service.update_state(collaborator, "rollout", "Half way.", next="Finish")
     at(service, 3, 18)
     written = service.update_state(collaborator, "rollout", "Finished.")
 
-    assert written["replaced"].startswith("**State (2026-12-03 08:05):** Half way.")
+    earlier = "- 2026-12-03 08:05 State: Half way. (support-bot) — Next: Finish"
+    assert written["replaced"] == earlier
     body = service.read_note("rollout")["body"]
-    assert "Half way" not in body
-    assert "- Next: Finish" not in body
     assert [block.date for block in state_blocks(body)] == ["2026-12-03", "2026-11-20"]
-    assert body.rstrip().endswith("Thread: [[index]].")
+    assert latest_state(body).next is None
+    assert body.rstrip().endswith("Thread: [[index]].\n\n" + earlier)
+    # What was said before is history, and does not leave the new State behind.
+    [stream] = service.get_project_context("rollout")["workstreams"]
+    assert stream["state_behind"] is False
+    at(service, 3, 19)
+    service.update_state(collaborator, "rollout", "Finished:\n- one\n- two")
+    at(service, 3, 20)
+    service.update_state(collaborator, "rollout", "Closed.")
+    assert service.read_note("rollout")["body"].rstrip().endswith(
+        earlier
+        + "\n- 2026-12-03 14:05 State: Finished. (support-bot)"
+        + "\n- 2026-12-03 15:05 State: Finished: - one - two (support-bot)"
+    )
 
 
 def test_the_state_of_another_agent_or_of_another_day_is_kept(
@@ -402,6 +412,8 @@ def test_the_context_says_what_was_left_behind_in_the_project(
     assert attention["count"] == 4
     assert attention["items"][1]["title"] == "1 unread message"
     assert "guilherme on 2026-12-01" in attention["items"][1]["message"]
+    # A message that names no project reaches every session, so none clears them all.
+    assert "by its id; tell the owner about the others" in attention["items"][1]["message"]
     assert attention["elsewhere"] == []
 
 

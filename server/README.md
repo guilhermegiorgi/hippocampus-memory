@@ -203,8 +203,8 @@ abandoned, because what people read is the State. Three things keep it moving:
 - **Any agent may write it.** `update_state` puts a new block above the earlier
   ones, signed and dated, with the next action and what is open. It works on a
   note another agent created, and never rewrites a State another agent wrote.
-  An agent that updates it again on the same day updates its own block, and gets
-  the text it replaced back in `replaced`. With `repo`, the project is added to
+  When the same agent updates it again on the same day, the new block takes the
+  place of its earlier one, which becomes a dated entry of the note. With `repo`, the project is added to
   the `repos` of the workstream, so its sessions are told when the State falls
   behind.
 - **`get_context` says what was left behind.** `attention.items` lists what to

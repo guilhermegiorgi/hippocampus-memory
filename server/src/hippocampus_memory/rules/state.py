@@ -9,9 +9,8 @@ under an old State reads as a base nobody updates.
 This module holds the three rules that keep it moving, and touches no file:
 
 - **Reading.** Which block of a note is the current one, whatever hand wrote it.
-- **Writing.** Where a new block goes. What was there before stays below it:
-  another agent's block is never rewritten, and an agent that updates the State
-  several times in a day updates its own block of that day.
+- **Writing.** Where a new block goes. What was there before stays in the note:
+  below it, or as a dated entry when the same agent wrote it on the same day.
 - **Freshness.** How much happened after the State was written. The service
   sees entries and tasks, not commits, so that is what it counts.
 """
@@ -190,13 +189,14 @@ def render_state(
 
 
 def place_state(body: str, block: str, agent_id: str, today: str) -> tuple[str, str | None]:
-    """Return the note with ``block`` as its current State, and the text it replaced.
+    """Return the note with ``block`` as its current State, and the one it took the place of.
 
     The new block goes above the ones that were there, which stay as history.
-    The one exception is the caller's own block of the same day, when it still
-    is the current one: it is updated in place, so that a State kept up to date
-    during a day of work does not pile up. The text replaced is returned, and
-    stays in the history of the file.
+    The one exception is a block of the same agent and of the same day, when it
+    still is the current one: the new block takes its place, and the old one
+    becomes a dated entry at the end of the note. A State kept up to date during
+    a day of work then does not pile up, and nothing leaves the note: several
+    sessions may write under one agent, and one never erases what another said.
     """
     current = latest_state(body)
     signed = re.compile(rf"\({re.escape(agent_id)}(?:; [^\n]*)?\)[ \t]*$")
@@ -210,10 +210,23 @@ def place_state(body: str, block: str, agent_id: str, today: str) -> tuple[str, 
         rest = body[current.end :]
         if rest.strip() and not rest.startswith("\n"):
             rest = "\n\n" + rest
-        return body[: current.start] + block + rest, body[current.start : current.end].strip()
+        placed = (body[: current.start] + block + rest).rstrip("\n")
+        earlier = _as_entry(current)
+        separator = "\n" if _ENTRY.search(placed) else "\n\n"
+        return placed + separator + earlier + "\n", earlier
     at = _place_of_state(body)
     before, after = body[:at].rstrip("\n"), body[at:].lstrip("\n")
     return "\n\n".join(part for part in (before, block, after) if part.strip()), None
+
+
+def _as_entry(block: StateBlock) -> str:
+    """Return a State that is no longer the current one as a dated entry of one line."""
+    parts = [f"State: {block.text}"]
+    if block.next:
+        parts.append(f"Next: {block.next}")
+    if block.open:
+        parts.append(f"Open: {block.open}")
+    return f"- {block.date} {block.time} " + " ".join(" — ".join(parts).split())
 
 
 def _place_of_state(body: str) -> int:

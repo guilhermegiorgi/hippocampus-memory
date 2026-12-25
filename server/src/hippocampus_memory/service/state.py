@@ -5,7 +5,7 @@ the note. An entry adds a fact to the end of a note and leaves its State as it
 was; replacing the note is for its author and the curator. Between the two
 there was no way for the agent doing the work to keep the State true, so it did
 not stay true. :meth:`StateOperations.update_state` is that way, and it takes
-nothing from anybody: the State that was there stays below the new one.
+nothing from anybody: the State that was there stays in the note.
 """
 
 from __future__ import annotations
@@ -42,9 +42,9 @@ class StateOperations(MemoryOperations):
         starting; ``next`` is the next action and who can take it, and ``open``
         what is missing and on whom it depends. They are one dated block, signed
         by the agent, placed above the earlier ones, which stay as they are.
-        An agent that updates the State again on the same day, with nobody in
-        between, updates its own block, and the text it replaced comes back in
-        ``replaced``.
+        When the same agent updates the State again on the same day, with nobody
+        in between, the new block takes the place of the earlier one, which
+        becomes a dated entry of the note and comes back in ``replaced``.
 
         ``repo`` is the project the workstream belongs to, added to its
         ``repos`` when it is not there. That is what lets a session in that
