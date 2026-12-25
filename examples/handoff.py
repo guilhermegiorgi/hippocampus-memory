@@ -11,6 +11,8 @@ from urllib.request import urlopen
 from fastmcp import Client
 
 TASK_ID = "verify-dispatch"
+# What `lint` reports only because time has passed.
+AGE_CODES = {"state-behind", "task-idle"}
 
 
 async def call(client, tool, **arguments):
@@ -58,8 +60,10 @@ async def demo():
     }
     async with Client(url, auth=agents["ops-agent"]) as client:
         lint = await call(client, "lint")
-        if lint["issues"]:
-            raise SystemExit(f"Example base lint failed: {lint['issues']}")
+        # The example is a snapshot with fixed dates, so its age is not a fault in it.
+        faults = [issue for issue in lint["issues"] if issue["code"] not in AGE_CODES]
+        if faults:
+            raise SystemExit(f"Example base lint failed: {faults}")
         print(f"Example base: {lint['notes_checked']} records passed lint.")
         decision = await call(client, "read_note", note_id="event-driven-dispatch")
         print(f"ops-agent read: {decision['title']}")

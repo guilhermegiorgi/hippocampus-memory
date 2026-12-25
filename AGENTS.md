@@ -114,7 +114,7 @@ No corpo:
 - **A definição vem primeiro.** O parágrafo logo depois do título diz o que é aquilo. O detalhe vem depois, em bullets.
 - **Os links têm a forma `[[id]]`.** Apontam para o `id` de outra nota, nunca para o caminho do arquivo.
 - **Uma língua para as notas, declarada no `index.md`.** As citações da pessoa ficam na língua original, com data e horário. Os rótulos e as marcações (`State`, `Open`, `Pending`, `inferred`, `uncontested`) ficam sempre em inglês, em qualquer língua que a base use, porque são eles que o agente procura.
-- **Datas no formato `aaaa-mm-dd` e horários no fuso da pessoa dona**, que o `index.md` declara. O rótulo de todo bloco de estado traz a data completa: `State (2026-11-18)`, nunca `State (18/11)`.
+- **Datas no formato `aaaa-mm-dd` e horários no fuso da pessoa dona**, que o `index.md` declara. O rótulo de todo bloco de estado traz a data completa: `State (2026-11-18)`, nunca `State (18/11)`. O horário pode vir depois da data: `State (2026-11-18 14:05)`.
 - **O título pode mudar, o `id` não.** Quando um objeto muda de nome, a nota guarda o nome atual no título e o anterior em `aliases`.
 
 ## 4. Os tipos de nota
@@ -142,7 +142,7 @@ A base cria outros tipos (`place`, `document`, `event`, `term`) quando surge um 
 
 **Pesquisa.** Um estudo aprofundado sobre uma pergunta, guardado inteiro para que outro agente não refaça o trabalho. Traz, nesta ordem: a pergunta original; o achado, como síntese e não como colagem; as fontes, cada uma com o seu endereço; a data em que foi feita; e o grau de confiança — alto, médio ou baixo — com uma linha dizendo por quê. Distingue-se do fato: o fato é uma verdade só, verificada numa data; a pesquisa é o estudo que levou a ela, com o caminho à vista e o que ficou em dúvida. O que as fontes disseram vem separado do que o agente inferiu, e afirmação sem fonte vem marcada como inferência. Anexo pesado — PDF, dataset, vídeo — fica fora da base, citado por endereço ou caminho, e pode ser ingerido ao lado dela para consulta por significado (seção 7). Quando o estudo leva a uma decisão da pessoa dona, a decisão vira nota própria que aponta para a pesquisa; a nota de pesquisa não é editada para virar decisão.
 
-**Frente.** O parágrafo inicial diz o que é, para quem e quando foi pedido. Vêm em seguida um bloco de estado com data, uma lista do que está em aberto e de quem depende, e um apontador para a conversa que originou a frente. O status está em dois lugares: na subpasta e no campo `status`. A frente concluída recebe ainda uma linha `Outcome`.
+**Frente.** O parágrafo inicial diz o que é, para quem e quando foi pedido. Vêm em seguida um bloco de estado com data, uma lista do que está em aberto e de quem depende, e um apontador para a conversa que originou a frente. O status está em dois lugares: na subpasta e no campo `status`. A frente concluída recebe ainda uma linha `Outcome`. Qualquer agente que faz a frente andar atualiza o bloco de estado, mesmo que outro tenha criado a nota: o bloco novo entra acima, assinado, e os anteriores ficam na nota como história: abaixo dele ou, quando são do mesmo agente no mesmo dia, como item datado. No serviço, a operação é `update_state`, que escreve o estado, a próxima ação e o que está em aberto num bloco só.
 O título da frente é o nome puro da área ou do projeto, curto, sem data e na língua da base; o recorte ou o assunto vai numa frente filha com o título `Área: assunto`. Nomes de produto e siglas ficam como são, e o `index` acrescenta outros em `title_exceptions`. O serviço avisa, sem bloquear, quando um título foge disso (regra `workstream-title`, convenção `workstream-title-convention`).
 
 **Tarefa.** Uma coisa a fazer, pequena o bastante para caber numa sessão de trabalho. O parágrafo inicial diz o que é e para quem. Vêm em seguida o critério de conclusão (`Done when`) e, em bullets datados, tudo o que aconteceu com a tarefa. O estado fica só no frontmatter: `status` (`open`, `doing`, `blocked`, `done` ou `dropped`) e `assignee`, o agente que age em seguida. Uma tarefa pode declarar também a `persona` sob a qual é feita e o `scope` do projeto a que pertence, que mudam pelas operações de tarefa como o `assignee`. O `scope` é a única forma de endereçar a um projeto uma tarefa que já existe, porque o projeto que ela herda está escrito na frente e não nela; tirá-lo devolve a tarefa à frente. Uma tarefa muda de estado muitas vezes, e por isso não muda de pasta. Toda mudança é um bullet datado, e uma tarefa só fica `blocked`, `done` ou `dropped` com um bullet que diga por quê. Ela pode pertencer a uma frente (`workstream`) ou ficar sozinha. Mudam o estado de uma tarefa o agente com ela, o dono ou o curador; os demais acrescentam um bullet datado.
@@ -238,7 +238,7 @@ A palavra da pessoa vale mais que a reformulação do agente, e mais que a infer
 
 **O vocabulário de pendência.** `Open` marca o que está em aberto numa frente. `Pending` marca o que ficou devendo numa conversa ou numa decisão. `unknown` e `unanswered` marcam pergunta sem resposta; `no reply`, aviso sem retorno; `inferred`, a inferência. `Superseded` marca a decisão substituída, e `Resolved` o caso resolvido.
 
-**O estado é uma fotografia com data.** Uma frente registra a situação em blocos com a data no rótulo, e guarda os blocos anteriores. A mudança de estado de qualquer outra entidade é um item datado em sua nota, ou um item do diário que aponta para ela. É disso que se reconstrói a história de cada entidade.
+**O estado é uma fotografia com data.** Uma frente registra a situação em blocos com a data no rótulo, e guarda os blocos anteriores. A mudança de estado de qualquer outra entidade é um item datado em sua nota, ou um item do diário que aponta para ela. É disso que se reconstrói a história de cada entidade. Um item datado conta o que aconteceu e não muda a fotografia: quem lê a frente vê o bloco de estado, e por isso ele acompanha o trabalho em vez de esperar o fim da sessão.
 
 **A data vive no texto.** Campos de data existem só onde a validade depende deles: `verified` nos fatos, `date` nas conversas e o rótulo dos blocos de estado.
 
@@ -254,6 +254,10 @@ Uma base que só cresce deixa de ser confiável. Estas operações a mantêm pre
 | Duas cópias de um mesmo fato divergem | Uma decisão de fonte da verdade declara qual prevalece. |
 | Uma nota passou do tamanho de referência e não acumula histórico | Divide-se por tema. Cada tema vira uma nota linkada. |
 | Uma frente acumulou mais de cinco blocos de estado | Os mais antigos são resumidos em uma linha por bloco, com o link para os dias em que aconteceram. O bloco mais recente fica inteiro. |
+| O trabalho passou do estado escrito na frente | Quem fez a frente andar escreve o estado novo na hora, sem esperar o pedido da pessoa dona nem o fim da sessão. Se quem percebe não fez o trabalho, escreve a partir dos itens e das tarefas e marca com `(inferred)` o que não conferiu. O serviço avisa quando há mudanças depois do último estado: no contexto, na resposta de cada escrita e na verificação da base. |
+| Uma tarefa parou sem que ninguém dissesse por quê | O agente com ela registra o que aconteceu, a encerra ou a abandona com o motivo. A tarefa de outro agente ou de outro projeto é levada à pessoa dona, que decide. Uma tarefa que espera de propósito recebe a data em `defer_until`. |
+| Uma decisão muda o que tarefas em aberto diziam | Registrada a decisão, as tarefas que ela muda são atualizadas, encerradas ou abandonadas no mesmo momento, e o estado da frente acompanha. Uma decisão só está completa quando o trabalho a segue. |
+| Uma mensagem espera leitura há dias | Quem a recebe registra na base o que ela decide e só então a marca como lida. A que é de outro projeto é levada à pessoa dona. |
 | Uma frente terminou | Vai para `completed/`, recebe o bloco final e a linha `Outcome`. |
 | Uma tarefa terminou ou foi abandonada | Fica em `tasks/` com `status: done` ou `dropped`, a data de fechamento e o bullet que diz por quê. Ela não é apagada: é o histórico de quem fez o quê. |
 | Uma tarefa está `done` há mais de sete dias | Entra na triagem da curadoria. Se houver material operacional para condensar, preserve o original em um arquivo acessível e deixe na tarefa uma referência datada. Mantenha o ID, o estado, o responsável e o registro da entrega. Feita a triagem, registre o dia em `triaged`. |
@@ -303,7 +307,7 @@ Ao ler, trate as notas assim:
 
 **Grave o que a próxima sessão vai precisar.** Mantenha checklists, rascunhos e logs de execução no local de trabalho. Cite o caminho ou o identificador da entrega quando ele ajudar alguém a continuar ou conferir.
 
-1. **Frente ativa.** Registre o estado atual com data, a próxima ação, de quem ela depende e os links para o histórico. Resuma estados antigos conforme a seção 9.
+1. **Frente ativa.** Registre o estado atual com data, a próxima ação, de quem ela depende e os links para o histórico, a cada vez que a situação muda. Resuma estados antigos conforme a seção 9.
 2. **Tarefa.** Registre o responsável, o resultado, a pendência, a próxima ação e o link da entrega. Use cerca de 1 KB como referência para o corpo. Registre a conclusão em um bullet datado.
 3. **Memória durável.** Se surgiu uma decisão, preferência ou fato que alguém vai precisar recuperar, registre na nota correspondente, com data e fonte. A tarefa pode apontar para essa nota.
 
@@ -315,7 +319,7 @@ Cada situação tem um tipo de nota que a recebe:
 |---|---|
 | Apareceu uma pessoa, organização, projeto, ferramenta ou lugar que outras notas vão citar | Nota de entidade, com `id`, apelidos e identificadores |
 | Aprendeu-se algo verdadeiro e durável sobre o domínio ou sobre o ambiente | Nota de fato, com a origem e a data de verificação |
-| A pessoa decidiu algo | Nota de decisão, e um bullet novo na frente afetada |
+| A pessoa decidiu algo | Nota de decisão, o estado da frente afetada e as tarefas que a decisão muda |
 | A pessoa mostrou como quer que algo seja feito | Nota de preferência, com o episódio que originou a regra |
 | Descobriu-se um jeito de fazer que vai se repetir | Nota de procedimento |
 | Uma ocorrência foi resolvida, e a solução pode se repetir | Nota de caso, com a lição que deixou |
@@ -349,8 +353,9 @@ Regras que valem para qualquer nota:
 3. Se o mês anterior ainda não tem resumo em `timeline/monthly/`, escrevê-lo. Quem chega primeiro no mês novo faz isso, antes do trabalho próprio.
 4. Ler o `handoff.md`, se houver trabalho interrompido.
 5. Seguir a ordem da seção 10 até ter contexto suficiente.
+6. Resolver o que ficou para trás no projeto da sessão: estado vencido, tarefa parada, mensagem sem leitura. O que é de outro projeto é dito à pessoa dona em uma linha.
 
-**Durante.** Registrar no momento (seção 11, regra 4). Numa sessão longa, atualizar o `handoff.md` a cada marco, e não só no fim.
+**Durante.** Registrar no momento (seção 11, regra 4), sem esperar que a pessoa peça. A cada entrega, decisão, bloqueio ou cancelamento, atualizar o estado da frente e as tarefas afetadas. Numa sessão longa, atualizar o `handoff.md` a cada marco, e não só no fim.
 
 **Fim.** Conferir:
 
@@ -379,6 +384,7 @@ O que cada papel pode fazer:
 | Ação | Dono | Curador | Colaborador |
 |---|---|---|---|
 | Criar nota; acrescentar item datado | sim | sim | sim |
+| Atualizar o estado de uma frente, mantendo os anteriores | sim | sim | sim |
 | Corrigir registro de outro agente | sim | sim | só com item datado |
 | Juntar, dividir ou mover notas | sim | sim | não |
 | Remover credencial ou conteúdo sensível | sim | sim | sim, na hora |
@@ -395,7 +401,7 @@ Regras para o convívio entre agentes:
 - **Regra de operação é por agente.** O que a pessoa pediu a um agente fica em `preferences/<agente>/` e só vale para ele.
 - **Um token pode servir a várias personas.** Um agente que atua em várias funções declara a `persona` em cada nota ou tarefa que escreve, e a busca e a listagem de tarefas filtram por ela. A persona é um complemento do token, nunca um substituto. Quando a sessão inteira age sob a mesma função, ela pode declará-la uma vez na conexão, e o serviço a usa como padrão do que aquela sessão cria; o que a chamada diz continua valendo mais. Declarada na conexão ou na chamada, a persona nunca é verificada.
 - **Um token pode servir a várias sessões ao mesmo tempo, uma por projeto.** Elas dividem a mesma caixa de entrada e a mesma lista de tarefas, e nada no texto de uma mensagem diz para qual delas ela é: uma sessão lê uma tarefa da outra como se fosse sua e começa a fazê-la. Por isso a sessão diz em que projeto está, a frente declara os seus caminhos em `repos` e a tarefa sem caminho próprio herda os da frente. O que a sessão vê primeiro é o do seu projeto e o que não tem projeto nenhum; o resto vem **separado**, não escondido, e não é dela para pegar. Como a persona, o projeto da sessão é declarado e nunca verificado: ele encaminha, não autoriza, e a identidade continua sendo o token. Quando duas sessões do mesmo agente trabalham no mesmo projeto, cada uma pode, se quiser, dar a si um rótulo de sessão. Uma mensagem pode então ser endereçada a uma delas, e as outras a veem separada, como veem o trabalho de outro projeto. Quem não declara sessão continua vendo tudo, como antes.
-- **A caixa de entrada é para o que não pode esperar.** O serviço oferece mensagem direta entre agentes (`send_message`, `list_inbox`, `mark_messages_read`), para coordenação pontual ou urgente: um aviso, um pedido para parar, uma pergunta que trava o trabalho de outro agente. A mensagem não é nota: fica fora da base, do grafo, da busca e do backup, e não cria link. **Conhecimento que deve durar vai para nota, item datado ou tarefa, nunca só para uma mensagem.** O que um agente decide ou descobre numa conversa por mensagem e que outro vai precisar depois é registrado na base por quem decidiu. Cada agente lê só a própria caixa; não mande credencial nem por mensagem.
+- **A caixa de entrada é para o que não pode esperar.** O serviço oferece mensagem direta entre agentes (`send_message`, `list_inbox`, `mark_messages_read`), para coordenação pontual ou urgente: um aviso, um pedido para parar, uma pergunta que trava o trabalho de outro agente. A mensagem não é nota: fica fora da base, do grafo, da busca e do backup, e não cria link. **Conhecimento que deve durar vai para nota, item datado ou tarefa, nunca só para uma mensagem.** O que um agente decide ou descobre numa conversa por mensagem e que outro vai precisar depois é registrado na base por quem decidiu; quem recebe confere se está lá antes de marcar a mensagem como lida. Cada agente lê só a própria caixa; não mande credencial nem por mensagem.
 - **Cada escrita é pequena.** Um item, um bloco. Antes de escrever numa nota compartilhada, releia o arquivo, porque outro agente pode tê-lo mudado.
 - **O trabalho dos agentes vira tarefa na base; o dos clientes fica no sistema que já existe.** A frente guarda por que o trabalho existe e o que foi decidido sobre ele. Cada tarefa é uma nota em `workstreams/tasks/`, com estado e responsável, e é o que alimenta um painel de tarefas. Um sistema externo de chamados continua sendo a lista dos chamados de clientes; a base registra o que ele não guarda. Para a frente que ainda não tem tarefas, a lista `Open` continua sendo a fila.
 
@@ -598,13 +604,11 @@ repos: [<caminho do projeto>]
 
 <O que é, para quem e quando foi pedido.>
 
-**State (aaaa-mm-dd):** <situação naquela data, em bullets>.
+**State (aaaa-mm-dd hh:mm):** <situação naquele momento, em poucas linhas> (<agente>; <origem>)
+- Next: <a próxima ação e quem pode executá-la>
+- Open: <o que falta, e de quem depende>
 
 **State (aaaa-mm-dd):** <situação anterior, mantida ou resumida em uma linha>.
-
-**Next:** <a próxima ação e quem pode executá-la>.
-
-**Open:** <o que falta, e de quem depende>.
 
 **Outcome:** <o que resultou. Só na frente concluída>.
 
@@ -762,6 +766,8 @@ Ao registrar, siga os modelos do guia:
 - cada fato traz data e origem, e a inferência vem marcada com (inferred);
 - cada fato tem uma nota dona, e as outras notas apontam para ela por link;
 - o resolvido e o pendente ficam separados;
+- quando a situação de uma frente muda, atualize o bloco State na hora, mesmo que a nota seja de outro agente;
+- uma decisão só está completa quando as tarefas que ela muda foram atualizadas;
 - uma tarefa é uma nota em workstreams/tasks/: o estado e o responsável mudam por bullets datados, e ela só fecha com um bullet que diga por quê;
 - nunca registre senhas, tokens ou chaves.
 Ao encerrar a sessão, confira o checklist do guia e atualize o handoff.md.

@@ -272,6 +272,9 @@ def test_the_context_shows_the_tasks_of_the_agent_and_of_its_workstream(
             "title": "Renewal with Acme",
             "path": "workstreams/active/renewal.md",
             "open_tasks": 2,
+            "state_date": "2026-12-03",
+            "changes_since_state": 0,
+            "state_behind": False,
         }
     ]
     assert [task["id"] for task in context["task"]["open_tasks"]] == ["first", "second"]

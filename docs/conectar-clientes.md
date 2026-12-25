@@ -127,7 +127,61 @@ instrução curta para as instruções personalizadas de qualquer cliente:
 > procure com `find_notes` antes de me perguntar algo que pode já estar
 > registrado. Registre decisões, entregas e o que aprendeu à medida que
 > acontecem, com a data e a origem, seguindo as regras que o `get_context`
-> devolve.
+> devolve. Cada vez que a situação do trabalho mudar, chame `update_state` na
+> frente dele. Não espere eu pedir nem a sessão terminar.
 
 O bloco completo para um agente novo está na
 [seção 17 do guia](https://github.com/guilhermegiorgi/hippocampus-memory/blob/main/AGENTS.md#17-instru%C3%A7%C3%A3o-para-o-agente-novo).
+
+## Lembretes durante o trabalho (Claude Code e Codex)
+
+Uma instrução é fácil de esquecer no meio de uma tarefa longa. Os dois clientes
+rodam hooks, e [`examples/hooks/follow.py`](https://github.com/guilhermegiorgi/hippocampus-memory/blob/main/examples/hooks/follow.py)
+é um que percebe o trabalho que ninguém registrou. A cada três commits sem
+registro, ele lembra o agente. Quando um turno termina com commits ou muitas
+edições sem registro, ou com um State que o serviço disse estar vencido, ele
+pede ao agente, uma vez, que resolva isso antes. Só precisa de Python 3: não usa
+token nem conexão.
+
+Copie o arquivo para uma pasta sua, como `~/.config/hippocampus/`, e acrescente
+aos hooks que você já tem:
+
+- **Claude Code**, em `~/.claude/settings.json`:
+
+  ```json
+  {
+    "hooks": {
+      "PostToolUse": [
+        {
+          "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__hippocampus__.*",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "python3 \"$HOME/.config/hippocampus/follow.py\"",
+              "timeout": 5
+            }
+          ]
+        }
+      ],
+      "Stop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "python3 \"$HOME/.config/hippocampus/follow.py\"",
+              "timeout": 5
+            }
+          ]
+        }
+      ]
+    }
+  }
+  ```
+
+- **Codex**, em `~/.codex/hooks.json`: o mesmo bloco, com o matcher
+  `Bash|apply_patch|mcp__hippocampus__.*`. Depois abra o Codex e aprove o hook
+  em `/hooks`: ele não roda antes disso.
+
+O matcher espera que o servidor se chame `hippocampus` no cliente. Um script que
+roda um agente e lê a última mensagem dele pode desligar o hook com
+`HIPPOCAMPUS_HOOK=off`; o `claude -p` já fica de fora.

@@ -36,9 +36,11 @@ from ..domain.timeutil import is_date, timestamp
 from ..rules import tasks as task_rules
 from ..rules.auth import Role
 from ..rules.scope import matches_any, normalize_scope, read_scopes
+from ..rules.state import freshness
 from ..rules.validation import validate_note, validate_text
 from ..storage.search import NoteMeta
-from .base import ServiceCore, field_of
+from .attention import AttentionOperations
+from .base import field_of
 
 #: Statuses that end a task.
 _FINISHED = frozenset(FINISHED_STATUSES)
@@ -57,7 +59,7 @@ _RESERVED_FIELDS = ("id", "type", "aliases", "author")
 _field = field_of
 
 
-class TaskOperations(ServiceCore):
+class TaskOperations(AttentionOperations):
     """The operations that read and change tasks."""
 
     # -- Reading ----------------------------------------------------------------
@@ -229,7 +231,11 @@ class TaskOperations(ServiceCore):
                 message=f"create_task: {task_id}",
                 change=self._task_change(task_id, fields, f"created: {title}"),
             )
-            return {"task": self._task_dict(result["note"]), "commit": result["commit"]}
+            return {
+                "task": self._task_dict(result["note"]),
+                "commit": result["commit"],
+                "follow_up": self._follow_up_of(result["note"]),
+            }
 
     def update_task(
         self,
@@ -244,6 +250,7 @@ class TaskOperations(ServiceCore):
         defer_until: str | None = None,
         triaged: str | None = None,
         closed: str | None = None,
+        workstream: str | None = None,
     ) -> dict[str, Any]:
         """Change the status, assignee, due date, persona or project of a task, or add a note.
 
@@ -280,6 +287,10 @@ class TaskOperations(ServiceCore):
         the work of another: what protects them from each other is that the
         value is never taken from the session's header, only from the call, and
         that the change is written on the task as a dated entry.
+
+        ``workstream`` puts the task in a workstream, or takes it out with an
+        empty text. A task that names no project of its own then follows the
+        projects of that workstream.
         """
         note_text = (note or "").strip()
         with self._lock:
@@ -385,10 +396,19 @@ class TaskOperations(ServiceCore):
                     )
                 fields["scope"] = new_scope
 
+            if workstream is not None:
+                new_workstream = self._check_workstream(workstream)
+                if new_workstream != _field(task, "workstream"):
+                    changes.append(
+                        f"workstream: {_field(task, 'workstream') or 'none'}"
+                        f" → {new_workstream or 'none'}"
+                    )
+                fields["workstream"] = new_workstream
+
             if not changes and not note_text:
                 raise BadRequestError(
                     "nothing to change: give a status, an assignee, a due date, a deferral,"
-                    " a persona, a project, a triage day or a note"
+                    " a persona, a project, a workstream, a triage day or a note"
                 )
             entry_text = "; ".join(changes) + (f" — {note_text}" if note_text else "")
             self._reject(validate_text(entry_text, self._known_ids(), self.limits.max_entry_bytes))
@@ -409,6 +429,7 @@ class TaskOperations(ServiceCore):
                 "task": self._task_dict(result["note"]),
                 "commit": result["commit"],
                 "entry": entry,
+                "follow_up": self._follow_up_of(result["note"]),
             }
 
     def handoff_task(
@@ -489,6 +510,7 @@ class TaskOperations(ServiceCore):
                     "blocked": blocked_text or None,
                 },
                 "commit": result["commit"],
+                "follow_up": self._follow_up_of(result["note"]),
             }
 
     def guard_task_note(
@@ -649,14 +671,19 @@ class TaskOperations(ServiceCore):
     def _unfinished(self, tasks: list[Note]) -> list[Note]:
         return [task for task in tasks if task.status in UNFINISHED_STATUSES]
 
-    def workstream_summary(self, meta: NoteMeta, tasks: list[Note]) -> dict[str, Any]:
-        """Return a workstream with how many unfinished tasks it holds."""
-        open_count = sum(
-            1
-            for task in tasks
-            if task.status in UNFINISHED_STATUSES and _field(task, "workstream") == meta.id
+    def workstream_summary(
+        self, meta: NoteMeta, tasks: list[Note], curator: str | None = None
+    ) -> dict[str, Any]:
+        """Return a workstream with its unfinished tasks and how current its State is."""
+        own = [task for task in tasks if _field(task, "workstream") == meta.id]
+        fresh = freshness(self.base.load(meta.relative_path), own, curator)
+        return dict(
+            self._summary(meta),
+            open_tasks=len(self._unfinished(own)),
+            state_date=fresh.state.date if fresh.state else None,
+            changes_since_state=fresh.changes,
+            state_behind=fresh.behind,
         )
-        return dict(self._summary(meta), open_tasks=open_count)
 
     def task_context(self, query: str, tasks: list[Note]) -> dict[str, Any]:
         """Return what an agent needs about a task or a workstream. Call inside the lock.

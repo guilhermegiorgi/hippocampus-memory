@@ -213,6 +213,7 @@ async def test_the_api_documentation_lists_every_operation(client):
         "/v1/tasks/{task_id}",
         "/v1/tasks/{task_id}/handoff",
         "/v1/timeline",
+        "/v1/workstreams/{workstream_id}/state",
     ]
     assert (await client.get("/docs")).status_code == 200
 

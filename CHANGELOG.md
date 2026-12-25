@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.7.0 (2026-12-25)
+
+### Added
+
+- `update_state` (`POST /v1/workstreams/{id}/state`) says where a workstream
+  stands now, with the next action and what is open. Any agent may use it on any
+  workstream. Until now an agent that did not create the note could only append
+  entries, which leave the State as it was, so a base full of fresh entries read
+  as out of date. The States written before stay in the note as history (#48).
+
+- `get_context` returns `attention`: what was left behind in the caller's
+  project (a State older than the work, idle or overdue tasks, messages unread
+  for days, a project without a workstream), each with the operation that
+  settles it, and a count by other project of the same agent (#48).
+
+- Every write answers with a `follow_up`, saying when it left the State of the
+  workstream behind and, on a decision, which unfinished tasks it may change
+  (#48).
+
+- `update_task` takes `workstream`, to put a task in a workstream or take it out
+  (#48).
+
+- `lint` reports `state-behind`, `task-idle` and `state-blocks` (#48).
+
+- `examples/hooks/follow.py`, a hook for Claude Code and Codex: it reminds the
+  agent of commits made without a record and, when a turn ends with work
+  unrecorded or a State behind, asks once for it to be settled (#48).
+
+### Changed
+
+- A State is recognized in more of the forms agents write it: inside a dated
+  entry, and with a time or a remark after the date. The project context returns
+  a longer excerpt, with `next`, `open` and `state_behind` (#48).
+
+- The guide, the rules sent to agents and the MCP instructions ask for the State
+  to be updated as the work moves, and for a decision to be followed by the
+  tasks it changes (#48).
+
 ## 0.6.0 (2026-12-18)
 
 ### Added

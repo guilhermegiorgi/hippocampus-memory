@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import datetime as dt
-import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -11,17 +9,14 @@ from ..domain.errors import BadRequestError
 from ..domain.layout import UNFINISHED_STATUSES
 from ..domain.notes import Note, body_without_title
 from ..rules.scope import matches_any, normalize_scope, read_scopes
+from ..rules.state import freshness, latest_state
 from .memory import MemoryOperations
 
 DEFAULT_PROJECT_CONTEXT_LIMIT = 5
 MAX_PROJECT_CONTEXT_LIMIT = 10
 
-_STATE = re.compile(
-    r"^[ \t]*(?:\*\*|#{2,6}[ \t]+)?State \((\d{4}-\d{2}-\d{2})\)"
-    r"(?::\*\*|\*\*:?|:)?[ \t]*(?:[—–][ \t]*)?",
-    re.MULTILINE,
-)
-_SECTION = re.compile(r"^[ \t]*(?:#{1,6}[ \t]|\*\*[^*\n]+\*\*)", re.MULTILINE)
+#: Longest State shown in the snapshot.
+_STATE_CHARACTERS = 600
 
 
 def _excerpt(value: str, limit: int = 240) -> str:
@@ -42,18 +37,11 @@ def _source(note: Note) -> dict[str, str]:
     }
 
 
-def _latest_state(note: Note) -> dict[str, str] | None:
-    latest: dict[str, str] | None = None
-    for match in _STATE.finditer(note.body):
-        try:
-            date = dt.date.fromisoformat(match[1]).isoformat()
-        except ValueError:
-            continue
-        end = _SECTION.search(note.body, match.end())
-        text = _excerpt(note.body[match.end() : end.start() if end else len(note.body)])
-        if text and (latest is None or date >= latest["date"]):
-            latest = {"date": date, "text": text}
-    return latest
+def _latest_state(note: Note) -> dict[str, Any] | None:
+    current = latest_state(note.body)
+    if current is None:
+        return None
+    return {**current.to_dict(), "text": _excerpt(current.text, _STATE_CHARACTERS)}
 
 
 def _references(note: Note, field: str) -> list[str]:
@@ -95,7 +83,13 @@ class ProjectContextOperations(MemoryOperations):
             return {
                 "project": {**_source(project), "summary": _definition(project)},
                 "workstreams": [
-                    {**_source(note), "status": note.status, "state": _latest_state(note)}
+                    {
+                        **_source(note),
+                        "status": note.status,
+                        "state": _latest_state(note),
+                        "state_behind": self._is_active(note.relative_path)
+                        and freshness(note, self._tasks_of(note.id), self._curator()).behind,
+                    }
                     for note in workstreams[:limit]
                 ],
                 "open_tasks": tasks[:limit],

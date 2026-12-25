@@ -84,6 +84,8 @@ from .schemas import (
     ReviewResolveResponse,
     ReviewResponse,
     SearchResponse,
+    StateRequest,
+    StateResponse,
     TaskCreateRequest,
     TaskHandoffRequest,
     TaskHandoffResponse,
@@ -182,8 +184,8 @@ def register_routes(
     )
     def get_context(task: str | None = None, include_guide: bool = False) -> dict[str, Any]:
         """Return the configuration, the short rules, the index, the handoff, the active
-        workstreams and the open tasks of the caller. With ``task``, the task or the workstream
-        it names comes in full."""
+        workstreams and the open tasks of the caller, and what was left behind in its project.
+        With ``task``, the task or the workstream it names comes in full."""
         return service.get_context(
             task, include_guide, agent=identity.current(), scope=identity.scope()
         )
@@ -358,6 +360,25 @@ def register_routes(
             identity.current(), payload.target, payload.text, payload.source, payload.day
         )
 
+    @router.post(
+        "/workstreams/{workstream_id}/state",
+        response_model=StateResponse,
+        status_code=201,
+        summary="Say where a workstream stands now.",
+    )
+    def update_state(workstream_id: str, payload: StateRequest) -> dict[str, Any]:
+        """Write the current State of a workstream, above the earlier ones. Any role may do
+        this on any workstream; the State another agent wrote stays below as history."""
+        return service.update_state(
+            identity.current(),
+            workstream_id,
+            payload.state,
+            next=payload.next,
+            open=payload.open,
+            source=payload.source,
+            repo=payload.repo,
+        )
+
     @router.put(
         "/notes/{note_id}",
         response_model=WriteNoteResponse,
@@ -507,6 +528,7 @@ def register_routes(
             defer_until=payload.defer_until,
             triaged=payload.triaged,
             closed=payload.closed,
+            workstream=payload.workstream,
         )
 
     @tasks.post(
