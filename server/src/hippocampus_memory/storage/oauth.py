@@ -7,8 +7,10 @@ that person proved to be. This module keeps what that flow needs.
 
 A grant is always for one agent that already exists, and it never outgrows it:
 the role is read from the agent every time a token is used, so revoking the agent,
-or changing its role in the configuration, takes effect at once. The authorization
-codes live in memory only and are worth one use in a minute.
+or changing its role in the configuration, takes effect at once. It never outlives
+the token that approved it either: an agent whose token was changed is the same
+agent, but whoever held the old token must not keep what it opened. The
+authorization codes live in memory only and are worth one use in a minute.
 
 Only SHA-256 digests of the tokens and of the client secrets are stored, so the
 file grants nothing by itself. Like the file of created agents, it is not part of
@@ -46,6 +48,9 @@ CODE_TTL = 60
 MAX_CLIENTS = 200
 #: Most grants kept per client; the oldest are dropped first.
 MAX_GRANTS_PER_CLIENT = 20
+
+#: Why a grant is refused before it expires.
+_ENDED = "the agent was revoked or its token was changed: connect again"
 
 
 class OAuthError(Exception):
@@ -91,12 +96,28 @@ class Grant:
     #: Digest of the refresh token replaced by the current one, to spot a replay.
     previous_refresh_sha256: str | None = None
     revoked: bool = False
+    #: Mark of the agent token that approved it (see :func:`token_mark`), or
+    #: ``None`` in a grant written before marks existed.
+    mark: str | None = None
+
+
+@dataclass(frozen=True)
+class TokenHolder:
+    """An agent that may act now, and which token it holds."""
+
+    agent: Agent
+    #: Mark of its current token (see :func:`token_mark`).
+    mark: str
+    #: When that token was issued, in seconds, or ``None`` when that is not known,
+    #: as for an agent declared in the configuration.
+    since: float | None = None
 
 
 @dataclass(frozen=True)
 class _Code:
     client_id: str
     agent_id: str
+    mark: str
     redirect_uri: str
     challenge: str
     resource: str
@@ -117,6 +138,15 @@ def new_secret() -> str:
     return TOKEN_PREFIX + "oa_" + stdlib_secrets.token_urlsafe(32)
 
 
+def token_mark(digest: bytes) -> str:
+    """Return a short mark of a token, from its digest, that tells it from the next one.
+
+    It is not the digest that lets the agent in, so this file holds nothing the file of
+    agents compares. It is only good to be compared with another mark.
+    """
+    return hashlib.sha256(b"oauth-grant:" + digest).hexdigest()[:16]
+
+
 def pkce_challenge(verifier: str) -> str:
     """Return the S256 challenge of a code verifier."""
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
@@ -127,12 +157,12 @@ def pkce_challenge(verifier: str) -> str:
 class OAuthStore:
     """Clients, authorization codes and grants.
 
-    ``resolve_agent`` finds an agent by id among the active ones. ``now`` is the
-    clock, in seconds, replaceable in tests.
+    ``resolve_agent`` finds an agent by id among the active ones, with the mark of
+    the token it holds. ``now`` is the clock, in seconds, replaceable in tests.
     """
 
     path: Path
-    resolve_agent: Callable[[str], Agent | None]
+    resolve_agent: Callable[[str], TokenHolder | None]
     now: Callable[[], float] = time.time
     _lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
     _clients: dict[str, Client] = field(default_factory=dict, init=False, repr=False)
@@ -162,7 +192,10 @@ class OAuthStore:
                     created_at=float(item["created_at"]),
                 )
                 self._clients[client.client_id] = client
-            self._grants = [Grant(**item) for item in data["grants"]]
+            marks = data.get("marks", {})
+            self._grants = [
+                Grant(**item, mark=marks.get(item["family"])) for item in data["grants"]
+            ]
         except (ValueError, KeyError, TypeError, OSError) as exc:
             raise StorageError(f"cannot read the OAuth file {self.path}: {exc}") from exc
 
@@ -173,7 +206,12 @@ class OAuthStore:
                 {**asdict(client), "redirect_uris": list(client.redirect_uris)}
                 for client in self._clients.values()
             ],
-            "grants": [asdict(grant) for grant in self._grants],
+            "grants": [
+                {key: value for key, value in asdict(grant).items() if key != "mark"}
+                for grant in self._grants
+            ],
+            # Apart from the grants, so that the version before marks still reads the file.
+            "marks": {grant.family: grant.mark for grant in self._grants if grant.mark},
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary = tempfile.mkstemp(
@@ -246,9 +284,11 @@ class OAuthStore:
         code = stdlib_secrets.token_urlsafe(32)
         with self._lock:
             self._prune()
+            holder = self.resolve_agent(agent.id)
             self._codes[digest_token(code).hex()] = _Code(
                 client.client_id,
                 agent.id,
+                holder.mark if holder is not None else "",
                 redirect_uri,
                 challenge,
                 resource,
@@ -275,9 +315,10 @@ class OAuthStore:
                 raise OAuthError("invalid_target", "the resource differs from the request")
             if not stdlib_secrets.compare_digest(pkce_challenge(verifier), stored.challenge):
                 raise OAuthError("invalid_grant", "the code verifier does not match")
-            if self.resolve_agent(stored.agent_id) is None:
-                raise OAuthError("invalid_grant", "the agent is no longer active")
-            grant, tokens = self._new_grant(client, stored.agent_id, stored.resource)
+            holder = self.resolve_agent(stored.agent_id)
+            if holder is None or holder.mark != stored.mark:
+                raise OAuthError("invalid_grant", _ENDED)
+            grant, tokens = self._new_grant(client, holder, stored.resource)
             self._used_codes[key] = grant.family
             return tokens
 
@@ -297,14 +338,35 @@ class OAuthStore:
                     continue
                 if grant.refresh_expires <= now:
                     raise OAuthError("invalid_grant", "the refresh token expired")
-                if self.resolve_agent(grant.agent_id) is None:
-                    raise OAuthError("invalid_grant", "the agent is no longer active")
+                holder = self._holder_of(grant)
+                if holder is None:
+                    raise OAuthError("invalid_grant", _ENDED)
+                grant.mark = holder.mark
                 tokens = self._rotate(grant)
                 return tokens
         raise OAuthError("invalid_grant", "the refresh token is unknown")
 
-    def _new_grant(self, client: Client, agent_id: str, resource: str) -> tuple[Grant, Tokens]:
+    def _holder_of(self, grant: Grant) -> TokenHolder | None:
+        """Return the agent of ``grant`` while it holds the token that approved it.
+
+        An agent revoked and created again under the same id has another token,
+        and so does one whose token was changed in the configuration. A grant
+        written before marks existed is judged by its date instead.
+        """
+        holder = self.resolve_agent(grant.agent_id)
+        if holder is None:
+            return None
+        if grant.mark is None:
+            approved = holder.since is None or grant.created_at >= holder.since
+        else:
+            approved = grant.mark == holder.mark
+        return holder if approved else None
+
+    def _new_grant(
+        self, client: Client, holder: TokenHolder, resource: str
+    ) -> tuple[Grant, Tokens]:
         now = self.now()
+        agent_id = holder.agent.id
         access, refresh = new_secret(), new_secret()
         grant = Grant(
             family=stdlib_secrets.token_hex(8),
@@ -316,6 +378,7 @@ class OAuthStore:
             access_expires=now + ACCESS_TTL,
             refresh_sha256=digest_token(refresh).hex(),
             refresh_expires=now + REFRESH_TTL,
+            mark=holder.mark,
         )
         mine = [
             g for g in self._grants if g.client_id == client.client_id and g.agent_id == agent_id
@@ -362,7 +425,8 @@ class OAuthStore:
         """Return the agent behind an access token, or ``None``.
 
         Satisfies the token store the middleware asks. The agent is looked up
-        now, so a revoked agent loses its OAuth access with its token.
+        now, so an agent that is revoked, or gets another token, loses the OAuth
+        access that the old token approved.
         """
         if not token.startswith(TOKEN_PREFIX + "oa_"):
             return None
@@ -375,7 +439,8 @@ class OAuthStore:
                     and grant.access_expires > now
                     and stdlib_secrets.compare_digest(digest, grant.access_sha256)
                 ):
-                    return self.resolve_agent(grant.agent_id)
+                    holder = self._holder_of(grant)
+                    return holder.agent if holder is not None else None
         return None
 
     def grants_of(self, client_id: str) -> list[dict[str, Any]]:

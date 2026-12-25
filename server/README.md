@@ -132,7 +132,9 @@ working as before. In the client, give only the address of the endpoint, for exa
    token (30 days, replaced at every use; using an old one again ends the whole grant).
 
 Revoking an agent, or removing it from the configuration, ends the OAuth access it
-granted at once. `POST /oauth/revoke` ends one grant. A client that wants a fixed
+granted at once. So does changing its token, by creating a revoked agent again or in the
+configuration: every client that was approved with the old token has to connect again.
+`POST /oauth/revoke` ends one grant. A client that wants a fixed
 `client_id` and `client_secret`, as the custom MCP connector of Gemini Enterprise does,
 can call `/oauth/register` itself with `"token_endpoint_auth_method": "client_secret_post"`
 and use what comes back; the redirect address to register is the one that product shows.
@@ -401,7 +403,14 @@ X-Hippocampus-Scope: /srv/acme
   again, because addressing one to the wrong project has to be undoable.
 - **A message says its project on purpose**, with `scope` on `send_message`,
   and never takes it from the sender: the project of the sender is not the
-  project of the reader.
+  project of the reader. What the sender's connection declared comes apart, in
+  `from_scope`, `from_persona` and `from_session`, so that the reader knows
+  which session wrote and can answer to it.
+- **A git worktree is the project it was made from**, not a project of its own.
+  A client that takes the scope from the folder it is in should send the main
+  repository, which is the parent of
+  `git rev-parse --path-format=absolute --git-common-dir`. Otherwise the work
+  of that session is filed under a folder that is soon deleted.
 - **`mark_messages_read` with no ids marks only what that session was shown.**
   Otherwise one session would bury, for all the others, messages it never saw.
 - **A session that sends no header sees everything, as before.** Nothing is
@@ -435,7 +444,7 @@ X-Hippocampus-Session: tab-1
   identity: an agent still cannot write to itself, even to another session.
 - Tasks do not record the session holding them. Presence already says, live,
   which session is on which task; a session id written into a note would be
-  stale the moment that session closes.
+  stale the moment that session closes. The commit of a write keeps it.
 
 ### Tasks
 
@@ -928,11 +937,24 @@ fixed in one go. The fields `id`, `type`, `aliases` and `author` are set by the
 service: the author is the agent that created the note, and replacing a note
 keeps it.
 
-A dated entry appended to a note carries the time, the author and the source:
+A dated entry carries the time, the agent, the project its session declared, and the
+source. So do the State of a workstream and the entries of a task:
 
 ```markdown
-- 2026-12-03 14:05 Deployed version 1.2 (atlas; observed: health check)
+- 2026-12-03 14:05 Deployed version 1.2 (atlas; @acme · reviewer; observed: health check)
 ```
+
+- The service signs; the caller says only the source. The agent always comes first and
+  alone, so a reader that looks for `(agent` or `(agent; source)` finds it as before.
+- After the `@` comes the last folder of the `X-Hippocampus-Scope` of the connection, and
+  after the `·` its `X-Hippocampus-Persona`, when it declares them. A session that declares
+  a persona and no project writes `@-`; one that declares nothing signs as before.
+- It tells apart the sessions of one token. The client declares it and nobody checks it, so
+  it proves nothing: the permissions, and the `author` of the note, stay with the agent.
+- The commit of the write ends with the whole of what was declared, one per line, as
+  `Scope:`, `Persona:` and `Session:`. That is where to look for which of two sessions on
+  the same project wrote an entry.
+- Entries written before are left as they are.
 
 Times are written in the timezone declared in `index.md`.
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextvars import ContextVar
+from dataclasses import replace
 from typing import Any
 
 from fastmcp.server.dependencies import get_http_headers
@@ -199,9 +200,33 @@ def _read_header(raw: Any, header: str) -> str | None:
     wanted = header.lower().encode()
     for name, value in raw:
         if name.lower() == wanted:
-            declared = value.decode(errors="replace").strip()
-            return declared or None
+            return _header_text(value).strip() or None
     return None
+
+
+def _header_text(value: bytes) -> str:
+    """Return a header as text, whichever way the client wrote its accents.
+
+    A path may hold any letter. Some clients send it as UTF-8 and others, which
+    follow the letter of HTTP, as Latin-1.
+    """
+    try:
+        return value.decode("utf-8")
+    except UnicodeDecodeError:
+        return value.decode("latin-1")
+
+
+def _header_of_request(header: str) -> str | None:
+    """Return ``header`` of the current MCP request, or ``None``."""
+    try:
+        value = get_http_headers(include_all=True).get(header.lower()) or ""
+    except Exception:
+        # Outside an MCP request there are no headers to read.
+        return None
+    with contextlib.suppress(UnicodeEncodeError):
+        # They come read as Latin-1, whatever the client sent.
+        value = _header_text(value.encode("latin-1"))
+    return value.strip() or None
 
 
 async def _reject(send: Any, message: str, challenge: bytes) -> None:
@@ -237,7 +262,11 @@ class RequestIdentity:
         self._fallback = fallback
 
     def current(self) -> Agent:
-        """Return the agent for the current request, or raise :class:`AuthenticationError`."""
+        """Return the agent for the current request, or raise :class:`AuthenticationError`.
+
+        It carries what the connection declared about itself, which is what the
+        service signs a write with. The token alone says who the agent is.
+        """
         agent = _current_agent.get()
         if agent is None and self._store is not None:
             agent = self._from_headers()
@@ -248,7 +277,12 @@ class RequestIdentity:
                 "this operation needs an authenticated agent:"
                 " send the request with a valid bearer token"
             )
-        return agent
+        return replace(
+            agent,
+            scope=self.scope() or agent.scope,
+            persona=self.persona() or agent.persona,
+            session=self.session() or agent.session,
+        )
 
     def persona(self) -> str | None:
         """Return the persona the connection declared, or ``None``.
@@ -259,12 +293,7 @@ class RequestIdentity:
         declared = _current_persona.get()
         if declared is not None:
             return declared
-        try:
-            headers = get_http_headers(include_all=True)
-        except Exception:
-            # Outside an MCP request there are no headers to read.
-            return None
-        return (headers.get(PERSONA_HEADER.lower()) or "").strip() or None
+        return _header_of_request(PERSONA_HEADER)
 
     def scope(self) -> str | None:
         """Return the project the connection declared, or ``None``.
@@ -274,12 +303,7 @@ class RequestIdentity:
         declared = _current_scope.get()
         if declared is not None:
             return declared
-        try:
-            headers = get_http_headers(include_all=True)
-        except Exception:
-            # Outside an MCP request there are no headers to read.
-            return None
-        return normalize_scope(headers.get(SCOPE_HEADER.lower()))
+        return normalize_scope(_header_of_request(SCOPE_HEADER))
 
     def session(self) -> str | None:
         """Return the session the connection declared, or ``None``.
@@ -290,12 +314,7 @@ class RequestIdentity:
         declared = _current_session.get()
         if declared is not None:
             return declared
-        try:
-            headers = get_http_headers(include_all=True)
-        except Exception:
-            # Outside an MCP request there are no headers to read.
-            return None
-        return normalize_session(headers.get(SESSION_HEADER.lower()))
+        return normalize_session(_header_of_request(SESSION_HEADER))
 
     def persona_for(self, given: str | None) -> str | None:
         """Return the persona of a call: what it asked for, or the connection's.

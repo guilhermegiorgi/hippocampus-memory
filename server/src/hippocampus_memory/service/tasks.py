@@ -36,6 +36,7 @@ from ..domain.timeutil import is_date, timestamp
 from ..rules import tasks as task_rules
 from ..rules.auth import Role
 from ..rules.scope import matches_any, normalize_scope, read_scopes
+from ..rules.signature import sign
 from ..rules.state import freshness
 from ..rules.validation import validate_note, validate_text
 from ..storage.search import NoteMeta
@@ -413,7 +414,7 @@ class TaskOperations(AttentionOperations):
             entry_text = "; ".join(changes) + (f" — {note_text}" if note_text else "")
             self._reject(validate_text(entry_text, self._known_ids(), self.limits.max_entry_bytes))
             fields["updated"] = timestamp(now)
-            entry = f"- {timestamp(now)} {entry_text} ({agent.id})"
+            entry = f"- {timestamp(now)} {entry_text} ({sign(agent)})"
             result = self._write_note_file(
                 note_id=task.id,
                 note_type="task",
@@ -470,7 +471,7 @@ class TaskOperations(AttentionOperations):
                 )
             now = self._now()
             stamp = timestamp(now)
-            lines = [f"- {stamp} handoff: {agent.id} → {to_id} ({agent.id})"]
+            lines = [f"- {stamp} handoff: {agent.id} → {to_id} ({sign(agent)})"]
             for label, text in (
                 ("Done", done_text),
                 ("Next", next_text),

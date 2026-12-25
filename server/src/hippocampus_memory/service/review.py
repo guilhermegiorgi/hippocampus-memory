@@ -16,6 +16,7 @@ from ..domain.notes import render_note
 from ..domain.timeutil import timestamp
 from ..rules.auth import Role
 from ..rules.review import KINDS, items_of
+from ..rules.signature import sign
 from ..rules.validation import validate_text
 from .memory import MemoryOperations
 
@@ -111,7 +112,7 @@ class ReviewOperations(MemoryOperations):
                 }
                 fields["verified"] = now.date().isoformat()
                 raw = render_note(target.id, target.type, fields, target.body)
-            entry = f"- {timestamp(now)} {text} ({agent.id})"
+            entry = f"- {timestamp(now)} {text} ({sign(agent)})"
             self.base.write(target.relative_path, raw.rstrip("\n") + "\n" + entry + "\n")
             result = self._after_write(
                 target.relative_path,

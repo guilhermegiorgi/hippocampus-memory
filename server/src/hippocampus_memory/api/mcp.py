@@ -325,7 +325,8 @@ def build_mcp(
         """Append a dated entry to a note, or to the daily timeline.
 
         This is the way to add to a note that another agent wrote. Every role may use it.
-        The entry carries the time and the id of the agent making the call.
+        The entry carries the time, your agent id and the project of your session, so do not
+        repeat them in the text or in `source`.
 
         Args:
             target: The id of the note to append to, or "timeline" for the daily note.
@@ -623,7 +624,9 @@ def build_mcp(
             limit: Most messages to return.
 
         Returns:
-            The messages, oldest first, and how many are unread. When your connection declares
+            The messages, oldest first, and how many are unread. `from_scope` and
+            `from_session` say which session of the sender wrote: to answer that one, give them
+            as the `scope` and `session` of `send_message`. When your connection declares
             a session, `other_sessions` holds the messages addressed to another session of
             yours: read them if you need to, but they are not yours to act on.
         """
