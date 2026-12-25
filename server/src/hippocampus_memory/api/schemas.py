@@ -70,6 +70,29 @@ class NoteWriteRequest(_Model):
     )
 
 
+class StateRequest(_Model):
+    """Where a workstream stands now."""
+
+    state: str = Field(
+        min_length=1,
+        description="Where the work stands, in a few lines: what a session reads before starting.",
+    )
+    next: str | None = Field(
+        default=None, description="The next action, and who can take it. One line."
+    )
+    open: str | None = Field(
+        default=None, description="What is missing, and on whom it depends. One line."
+    )
+    source: str | None = Field(
+        default=None, description="Who informed it, or how it was checked. Written after the agent."
+    )
+    repo: str | None = Field(
+        default=None,
+        description="The project the workstream belongs to, as a path: added to its `repos` when"
+        " it is not there.",
+    )
+
+
 class HandoffRequest(_Model):
     """The session handoff."""
 
@@ -131,6 +154,37 @@ class AgentRevokedResponse(_Model):
     """An agent whose token stopped being accepted."""
 
     agent: AgentDetails
+
+
+class AttentionItem(BaseModel):
+    """Something left behind, and what settles it."""
+
+    kind: str = Field(
+        description="state-behind, no-workstream, messages-unread, task-idle or tasks-to-check."
+    )
+    id: str = Field(description="Id of the note it is about, or the project, or 'inbox'.")
+    title: str
+    message: str = Field(description="What is behind, and the operation that settles it.")
+
+
+class AttentionElsewhere(BaseModel):
+    """What waits for the same agent in another project."""
+
+    scope: str
+    idle_tasks: int = 0
+    unread_messages: int = 0
+    oldest_unread_at: str | None = None
+
+
+class Attention(BaseModel):
+    """What was left behind, for the agent that asked."""
+
+    items: list[AttentionItem] = Field(description="What to settle in this project.")
+    count: int = Field(description="How many there are; `items` stops at ten.")
+    elsewhere: list[AttentionElsewhere] = Field(
+        description="Counts by other project of the same agent: for the owner to know, not for"
+        " this session to settle."
+    )
 
 
 class SearchPassage(BaseModel):
@@ -219,6 +273,15 @@ class WorkstreamSummary(NoteSummary):
     """An active workstream, with the tasks it still holds."""
 
     open_tasks: int = Field(default=0, description="Tasks of the workstream that are not finished.")
+    state_date: str | None = Field(
+        default=None, description="Date of the current State, or null when it has none."
+    )
+    changes_since_state: int = Field(
+        default=0, description="Entries and task changes made after that State."
+    )
+    state_behind: bool = Field(
+        default=False, description="True when the State no longer says where the work stands."
+    )
 
 
 class TaskSummary(BaseModel):
@@ -398,6 +461,11 @@ class WriteNoteResponse(_Model):
         description="Problems that did not block the write, such as a workstream title"
         " that breaks the title convention.",
     )
+    follow_up: list[AttentionItem] = Field(
+        default_factory=list,
+        description="What the write left behind, such as a State older than the work. Empty when"
+        " there is nothing to do.",
+    )
 
 
 class DeleteNoteResponse(_Model):
@@ -426,6 +494,38 @@ class EntryResponse(_Model):
         default=None,
         description="Agent that opened the daily note, which may be another. Only for the"
         " timeline.",
+    )
+    follow_up: list[AttentionItem] = Field(
+        default_factory=list,
+        description="What the write left behind, such as a State older than the work. Empty when"
+        " there is nothing to do.",
+    )
+
+
+class StateRecord(BaseModel):
+    """A State, as it reads in the note."""
+
+    date: str
+    time: str | None = None
+    text: str
+    next: str | None = None
+    open: str | None = None
+
+
+class StateResponse(_Model):
+    """The State of a workstream as it was written."""
+
+    workstream: str
+    path: str
+    state: StateRecord
+    replaced: str | None = Field(
+        default=None,
+        description="The text of the caller's own State of the same day that this one updated.",
+    )
+    repos: list[str] = Field(description="The projects the workstream declares.")
+    commit: str | None = Field(default=None, description="Identifier of the git commit, if any.")
+    follow_up: list[AttentionItem] = Field(
+        default_factory=list, description="The tasks of the workstream that stopped."
     )
 
 
@@ -562,6 +662,10 @@ class TaskUpdateRequest(_Model):
         " workstream. An empty text removes it, and the task goes back to following its"
         " workstream.",
     )
+    workstream: str | None = Field(
+        default=None,
+        description="Id of the workstream the task belongs to. An empty text takes it out.",
+    )
 
 
 class TaskHandoffRequest(_Model):
@@ -580,6 +684,11 @@ class TaskResponse(_Model):
 
     task: TaskSummary
     commit: str | None = Field(default=None, description="Identifier of the git commit, if any.")
+    follow_up: list[AttentionItem] = Field(
+        default_factory=list,
+        description="What the write left behind, such as a State older than the work. Empty when"
+        " there is nothing to do.",
+    )
 
 
 class TaskUpdateResponse(TaskResponse):
@@ -889,6 +998,11 @@ class ContextResponse(_Model):
         default=0,
         description="Direct messages waiting in the agent's inbox: read them with list_inbox.",
     )
+    attention: Attention | None = Field(
+        default=None,
+        description="What was left behind: a State older than the work, tasks that stopped,"
+        " messages unread for days. Settle the items before starting.",
+    )
     stats: dict[str, Any] = Field(description="Number of notes, in total and by type.")
     task: dict[str, Any] | None = Field(
         default=None,
@@ -904,14 +1018,12 @@ class ProjectContextSource(NoteSummary):
     summary: str
 
 
-class ProjectContextState(BaseModel):
-    date: str
-    text: str
-
-
 class ProjectContextWorkstream(NoteSummary):
     status: str
-    state: ProjectContextState | None
+    state: StateRecord | None
+    state_behind: bool = Field(
+        default=False, description="True when the work went on after the State was written."
+    )
 
 
 class ProjectContextTask(NoteSummary):

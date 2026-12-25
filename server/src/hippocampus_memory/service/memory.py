@@ -18,6 +18,7 @@ from ..domain.errors import (
     PermissionDeniedError,
 )
 from ..domain.identity import Agent
+from ..domain.links import extract_links
 from ..domain.notes import Note, body_without_title, render_note
 from ..domain.timeutil import clock_time, timestamp, weekday
 from ..rules.auth import CLOSING_STATUSES, Permissions
@@ -62,6 +63,10 @@ class MemoryOperations(TaskOperations):
         to the same agent in another project. One token often runs several
         sessions at once, and ``open_tasks`` is where a session reads "mine"
         and starts something another session is already doing.
+
+        With ``agent``, ``attention`` says what was left behind in the project:
+        a State older than the work, tasks that stopped, messages unread for
+        days, and a count of the same in the agent's other projects.
         """
         with self._lock:
             self._sync()
@@ -78,6 +83,7 @@ class MemoryOperations(TaskOperations):
             if session is not None:
                 assigned, elsewhere = self._split_by_scope(assigned, session)
             mine = [self._task_dict(item) for item in assigned]
+            curator = str(frontmatter.get("curator") or "").strip() or None
             payload: dict[str, Any] = {
                 "base": {
                     "title": index_note.title if index_note else self.base.root.name,
@@ -91,7 +97,7 @@ class MemoryOperations(TaskOperations):
                 "index": body_without_title(index_note.body).strip() if index_note else None,
                 **self._handoffs_for(session),
                 "active_workstreams": [
-                    self.workstream_summary(meta, tasks)
+                    self.workstream_summary(meta, tasks, curator)
                     for meta in self.index.all("workstream")
                     if f"/{meta.relative_path}".count("/active/") == 1
                 ],
@@ -103,6 +109,8 @@ class MemoryOperations(TaskOperations):
             if session is not None:
                 payload["scope"] = session
                 payload["other_scopes"] = [self._task_dict(item) for item in elsewhere]
+            if agent is not None:
+                payload["attention"] = self._attention(agent, session, assigned, elsewhere, tasks)
             if task and task.strip():
                 context = self.task_context(task.strip(), tasks)
                 # A task that names nothing known leaves the context as it is.
@@ -283,17 +291,19 @@ class MemoryOperations(TaskOperations):
             self._reject(issues)
             attribution = agent.id + (f"; {source_text}" if source_text else "")
             if target in DAY_TARGETS:
-                return self._append_to_day(agent, now, text, day, attribution)
+                written = self._append_to_day(agent, now, text, day, attribution)
+                return {**written, "follow_up": self._follow_up(*extract_links(text))}
             note = self._load(target)
             entry = f"- {timestamp(now)} {text} ({attribution})"
             self.base.write(note.relative_path, note.raw.rstrip("\n") + "\n" + entry + "\n")
-            return self._after_write(
+            written = self._after_write(
                 note.relative_path,
                 f"append_entry: {note.id}",
                 agent,
                 change=self._entry_change(note, text),
                 entry=entry,
             )
+            return {**written, "follow_up": self._follow_up_of(note)}
 
     def _append_to_day(
         self, agent: Agent, now: dt.datetime, text: str, day: str | None, attribution: str
@@ -468,6 +478,7 @@ class MemoryOperations(TaskOperations):
                 "note": written.to_dict(),
                 "commit": result["commit"],
                 "warnings": [issue.to_dict() for issue in warnings],
+                "follow_up": self._follow_up_of(written),
             }
 
     def delete_note(self, agent: Agent, note_id: str, reason: str) -> dict[str, Any]:

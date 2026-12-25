@@ -66,7 +66,10 @@ def test_project_context_returns_sources_current_state_and_related_work(service,
     assert context["workstreams"][0]["id"] == "dispatch-rollout"
     assert context["workstreams"][0]["state"] == {
         "date": "2026-12-03",
+        "time": None,
         "text": "Ready for QA.",
+        "next": None,
+        "open": None,
     }
     assert {task["id"] for task in context["open_tasks"]} == {"qa-check", "rollout-review"}
     assert [decision["id"] for decision in context["decisions"]] == ["final-plan"]

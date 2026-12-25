@@ -49,6 +49,7 @@ TOOLS = [
     "send_message",
     "set_handoff",
     "sync_backup",
+    "update_state",
     "update_task",
     "write_note",
 ]

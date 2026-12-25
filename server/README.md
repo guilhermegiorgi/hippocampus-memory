@@ -172,14 +172,16 @@ for hours, over many sessions, starts every session from these six steps:
 1. **Orient.** `get_context` returns the configuration of the base, the rules,
    the session handoff, the active workstreams and the tasks assigned to the
    caller. With a task, the task or the workstream it names comes in full.
+   What was left behind comes in `attention`, and is settled first.
 2. **Plan.** `list_tasks` shows what is open and who holds it. Before work that
    takes more than one step, the agent takes a task or creates one.
 3. **Read** what is needed with `read_note`, `get_links`, `get_timeline` and
    `find_notes`, searching before asking the owner anything.
 4. **Act.** The work itself happens outside the base.
 5. **Record as things happen**, not at the end: a dated entry for each fact, a
-   note for each new decision, preference or procedure, and the task for its
-   own state.
+   note for each new decision, preference or procedure, the task for its own
+   state, and `update_state` each time where the workstream stands changes. When
+   the answer to a write has a `follow_up`, it is settled in the same turn.
 6. **Close the loop.** A task is marked done only with a note saying what was
    done. When another agent continues it, it is handed over with what was done,
    what comes next and what blocks it. The session handoff is written before
@@ -190,6 +192,44 @@ for hours, over many sessions, starts every session from these six steps:
 
 A write that breaks a rule is rejected with every problem listed, so that it can
 be fixed in one go.
+
+## Keeping the State current
+
+A workstream says where it stands in a dated block, `**State (2026-01-31):**`.
+Entries and tasks grow one write at a time, but the State moves only when
+somebody rewrites it. A base can be full of fresh entries and still read as
+abandoned, because what people read is the State. Three things keep it moving:
+
+- **Any agent may write it.** `update_state` puts a new block above the earlier
+  ones, signed and dated, with the next action and what is open. It works on a
+  note another agent created, and never rewrites a State another agent wrote.
+  An agent that updates it again on the same day updates its own block, and gets
+  the text it replaced back in `replaced`. With `repo`, the project is added to
+  the `repos` of the workstream, so its sessions are told when the State falls
+  behind.
+- **`get_context` says what was left behind.** `attention.items` lists what to
+  settle in the caller's project, at most ten, each with the operation that
+  settles it: `state-behind`, `task-idle`, `messages-unread` and
+  `no-workstream`. `attention.elsewhere` counts idle tasks and old messages of
+  the same agent in other projects, for it to tell the owner: a project no
+  session opens has nobody else to say so.
+- **Every write answers with a `follow_up`.** `append_entry`, `write_note`,
+  `create_task`, `update_task` and `handoff_task` say when the State of the
+  workstream they touched is now behind. On a decision, they also name the
+  unfinished tasks it may change (`tasks-to-check`).
+
+| Behind when | |
+|---|---|
+| A State | an entry or a task changed on a later day, or five times since it was written. What the curator adds to the workstream is not counted |
+| A task | its due date passed; or `doing` without a change for 3 days; or `open` or `blocked` for 7. One deferred to a later day is left alone |
+| A message | unread for 2 days |
+
+`lint` reports the same for the whole base, for the curator: `state-behind` from
+three days on, `task-idle`, and `state-blocks` when a workstream keeps more than
+five States. Nothing here blocks a write or changes a note by itself.
+
+The service sees what is written in the base, not the commits of a repository:
+work that nobody recorded cannot be pointed out from here.
 
 ## Configuration
 
@@ -515,6 +555,7 @@ The operations are the same over REST and over MCP.
 | List the claims that wait for review | `GET /v1/review?kind=&type=&limit=` | `list_review` | everyone |
 | Confirm, reject or dismiss one claim | `POST /v1/review/{key}` | `resolve_review` | owner, curator |
 | Append a dated entry | `POST /v1/entries` | `append_entry` | everyone |
+| Say where a workstream stands now | `POST /v1/workstreams/{id}/state` | `update_state` | everyone |
 | Create or replace a note | `PUT /v1/notes/{id}` | `write_note` | see the roles table |
 | Write the session handoff | `PUT /v1/handoff` | `set_handoff` | everyone |
 | List tasks | `GET /v1/tasks` | `list_tasks` | everyone |
@@ -1102,7 +1143,7 @@ Each layer depends only on the layers below it.
 |---|---|
 | `domain/` | The note format (`notes.py`), the `[[id]]` link syntax (`links.py`), the folder layout and the types of note (`layout.py`), daily entries (`entries.py`), the graph and its measures (`graph.py`), time (`timeutil.py`), agents and their roles (`identity.py`) and the error types (`errors.py`). |
 | `storage/` | The base on disk, with atomic writes (`base.py`), git as history (`git.py`), git remotes (`remote.py`), the agents created through the service (`agents.py`), the inbox (`inbox.py`), the derived search index (`search.py`), the chunks of documents and their vectors (`vectors.py`) and the embedding providers (`embeddings.py`, with `voyage.py` as one profile). |
-| `rules/` | The guide as code: credential detection (`secrets.py`), agents, roles and permissions (`auth.py`), the rules of tasks (`tasks.py`), validation of a write (`validation.py`), checking a whole base (`lint.py`) and the loop and rules sent to agents (`digest.py`). |
+| `rules/` | The guide as code: credential detection (`secrets.py`), agents, roles and permissions (`auth.py`), the rules of tasks (`tasks.py`), the State of a workstream and when it is behind (`state.py`), validation of a write (`validation.py`), checking a whole base (`lint.py`) and the loop and rules sent to agents (`digest.py`). |
 | `service/` | The operations, in groups built on shared parts (`base.py`): memory (`memory.py`), the graph of links (`graph.py`), tasks (`tasks.py`), agents (`agents.py`), the inbox (`inbox.py`) and documents searched by meaning (`documents.py`). They know nothing about HTTP or MCP, so they can be embedded in another program. |
 | `backup.py` | The sync that pushes the base to its remote on its own, and reports how it stands. |
 | `config.py`, `composition.py`, `bootstrap.py` | Settings from the environment, putting the pieces together, and creating a new base. |

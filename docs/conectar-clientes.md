@@ -127,7 +127,8 @@ instrução curta para as instruções personalizadas de qualquer cliente:
 > procure com `find_notes` antes de me perguntar algo que pode já estar
 > registrado. Registre decisões, entregas e o que aprendeu à medida que
 > acontecem, com a data e a origem, seguindo as regras que o `get_context`
-> devolve.
+> devolve. Cada vez que a situação do trabalho mudar, chame `update_state` na
+> frente dele. Não espere eu pedir nem a sessão terminar.
 
 O bloco completo para um agente novo está na
 [seção 17 do guia](https://github.com/guilhermegiorgi/hippocampus-memory/blob/main/AGENTS.md#17-instru%C3%A7%C3%A3o-para-o-agente-novo).

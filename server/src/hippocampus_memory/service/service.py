@@ -21,6 +21,7 @@ Writing to the base (:mod:`~hippocampus_memory.service.memory`)
 
 - :meth:`BrainService.append_entry` — add a dated entry to a note or to the day's log.
 - :meth:`BrainService.write_note` — create or replace a whole note.
+- :meth:`BrainService.update_state` — say where a workstream stands now.
 - :meth:`BrainService.delete_note` — delete a note, for the owner or the curator.
 - :meth:`BrainService.set_handoff` — write the session handoff.
 
@@ -85,6 +86,7 @@ from .presence import PresenceOperations
 from .project_context import ProjectContextOperations
 from .recorder import RecorderOperations
 from .review import ReviewOperations
+from .state import StateOperations
 
 __all__ = ["BrainService"]
 
@@ -99,5 +101,6 @@ class BrainService(
     PresenceOperations,
     ChangesOperations,
     ReviewOperations,
+    StateOperations,
 ):
     """Every operation of a base, independent of transport."""

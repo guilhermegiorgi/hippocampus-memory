@@ -12,11 +12,18 @@ dated note saying why, so that the history of the task explains itself.
 
 from __future__ import annotations
 
+import datetime as dt
+
 from ..domain.identity import Agent, Role
 from ..domain.notes import Note
+from ..domain.timeutil import is_date
 
 #: Statuses a task takes only together with a note that says why.
 NOTE_REQUIRED_STATUSES = ("blocked", "done", "dropped")
+
+#: Days without a change after which an unfinished task has stopped. A task
+#: being done is expected to move; one that waits may wait longer.
+IDLE_DAYS = {"doing": 3, "open": 7, "blocked": 7}
 
 
 def assignee_of(task: Note) -> str | None:
@@ -52,3 +59,27 @@ def may_finish(agent: Agent, task: Note) -> bool:
     if agent.role in (Role.OWNER, Role.CURATOR):
         return True
     return not is_unassigned(task) and assignee_of(task) == agent.id
+
+
+def idle_reason(task: Note, today: dt.date) -> str | None:
+    """Say why an unfinished task looks abandoned, or ``None`` when it does not.
+
+    A task past its due date is late whatever its last change says. A task set
+    aside until a later day is waiting on purpose, and is left alone until then.
+    """
+    limit = IDLE_DAYS.get(task.status)
+    if limit is None:
+        return None
+    deferred = str(task.frontmatter.get("defer_until") or "").strip()
+    if is_date(deferred) and deferred > today.isoformat():
+        return None
+    due = str(task.frontmatter.get("due") or "").strip()
+    if is_date(due) and due < today.isoformat():
+        return f"{task.status} and due on {due}"
+    changed = str(task.frontmatter.get("updated") or task.frontmatter.get("opened") or "")[:10]
+    if not is_date(changed):
+        return None
+    days = (today - dt.date.fromisoformat(changed)).days
+    if days < limit:
+        return None
+    return f"{task.status} and without a change since {changed}, {days} days ago"

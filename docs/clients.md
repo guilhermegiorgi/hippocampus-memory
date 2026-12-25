@@ -122,7 +122,9 @@ short instruction for the custom instructions or system prompt of any client:
 > any work that takes more than one step, call `get_context` with the subject,
 > and search with `find_notes` before asking me something that may already be
 > recorded. Record decisions, deliveries and what you learned as you go, with
-> the date and the source, following the rules `get_context` returns.
+> the date and the source, following the rules `get_context` returns. Each time
+> where the work stands changes, call `update_state` on its workstream. Do not
+> wait for me to ask or for the session to end.
 
 The full block for a new agent is in
 [section 17 of the guide](https://github.com/guilhermegiorgi/hippocampus-memory/blob/main/AGENTS.md#17-instru%C3%A7%C3%A3o-para-o-agente-novo).

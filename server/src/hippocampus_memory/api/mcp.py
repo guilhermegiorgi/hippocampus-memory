@@ -49,13 +49,16 @@ For a project status question, use `get_project_context` for a short answer with
 Work in a loop:
 1. Orient. Call `get_context` first, with the task when there is one. It returns the `rules` of
    the base, the tasks assigned to you and the workstream for the task. Follow the `rules`.
+   Settle what its `attention` lists before new work, and tell the owner what `elsewhere` counts.
 2. Plan. `list_tasks` shows what is open and who holds it. Before work that takes more than one
    step, take a task with `update_task` or create one with `create_task`.
 3. Read what you need with `read_note`, `get_links`, `get_timeline` and `find_notes`.
    Search before asking the owner anything.
 4. Act. The work itself happens outside this base.
 5. Record as you go, not at the end: `append_entry` for a dated fact, `write_note` for a new
-   note, `update_task` for the state of the task.
+   note, `update_task` for the state of the task, and `update_state` whenever where the
+   workstream stands changes. Do not wait for the owner to ask or for the session to end. When
+   the answer to a write has a `follow_up`, settle it in the same turn.
 6. Close the loop. Mark a task `done` only with a note saying what was done. When another agent
    continues a task, hand it over with `handoff_task`. Call `set_handoff` before the session ends.
 Documents (a PDF, a dataset, long material) are not notes and never become notes. Ingest one
@@ -124,7 +127,9 @@ def build_mcp(
         Returns:
             The base configuration, the short rules, the index, the handoff, the active
             workstreams, the tasks assigned to you and the size of the base. With a task,
-            it also comes in full.
+            it also comes in full. `attention` holds what was left behind: `items` to settle
+            in this project, each with the tool that settles it, and `elsewhere`, a count by
+            other project to tell the owner about.
         """
         return perform(
             lambda: service.get_context(
@@ -330,9 +335,46 @@ def build_mcp(
                 Default: today.
 
         Returns:
-            The path of the file written, the entry as written and the git commit, if any.
+            The path of the file written, the entry as written, the git commit, if any, and
+            `follow_up`: what is now behind, such as the State of the workstream.
         """
         return perform(lambda: service.append_entry(identity.current(), target, text, source, day))
+
+    @mcp.tool(annotations=_APPEND_ONLY)
+    def update_state(
+        workstream_id: str,
+        state: str,
+        next: str | None = None,
+        open: str | None = None,
+        source: str | None = None,
+        repo: str | None = None,
+    ) -> dict[str, Any]:
+        """Say where a workstream stands now. Any agent may, whoever wrote the note.
+
+        Call it during the work, each time where the workstream stands changes: something was
+        delivered, decided, blocked or cancelled. The State is what the owner and the next
+        session read first, and an entry added with `append_entry` does not change it. The
+        States that were there stay below as history; yours of the same day is updated.
+
+        Args:
+            workstream_id: The id of the workstream.
+            state: Where the work stands, in a few lines of plain text or bullets, up to 1500
+                characters. Say the result, not the history.
+            next: The next action, and who can take it. One line.
+            open: What is missing, and on whom it depends. One line.
+            source: Who informed it, or how it was checked.
+            repo: The project of the workstream, as a path. It is added to the `repos` of the
+                note, so that a session in that project is told when the State falls behind.
+
+        Returns:
+            The State as written, the text it `replaced`, if any, the `repos`, the git commit
+            and `follow_up`: the tasks of the workstream that stopped, to update or finish.
+        """
+        return perform(
+            lambda: service.update_state(
+                identity.current(), workstream_id, state, next, open, source, repo
+            )
+        )
 
     @mcp.tool(annotations=_DESTRUCTIVE)
     def delete_note(note_id: str, reason: str) -> dict[str, Any]:
@@ -391,7 +433,8 @@ def build_mcp(
             The note as written, with its new `version`, the git commit, if any, and
             `warnings`: problems that did not block the write, such as a workstream title
             that breaks the title convention (code "workstream-title") or a replacement made
-            without `expected_version` (code "unchecked-replace").
+            without `expected_version` (code "unchecked-replace"). On a decision, `follow_up`
+            names the unfinished tasks it may change.
         """
         return perform(
             lambda: service.write_note(
@@ -811,6 +854,7 @@ def build_mcp(
         defer_until: str | None = None,
         triaged: str | None = None,
         closed: str | None = None,
+        workstream: str | None = None,
     ) -> dict[str, Any]:
         """Change the status, assignee, due date, deferral, persona or project of a task,
         or add a note to it.
@@ -844,9 +888,12 @@ def build_mcp(
             closed: Corrects the day a finished task was closed, as YYYY-MM-DD. Only the
                 owner or the curator, only with a note saying why. Other changes, a note or a
                 triage included, keep the closing day as it is.
+            workstream: The id of the workstream the task belongs to. An empty text takes it
+                out. A task with no project of its own follows the `repos` of its workstream.
 
         Returns:
-            The task as written, the dated entry added to it and the git commit, if any.
+            The task as written, the dated entry added to it, the git commit, if any, and
+            `follow_up`: what is now behind, such as the State of the workstream.
         """
         return perform(
             lambda: service.update_task(
@@ -861,6 +908,7 @@ def build_mcp(
                 defer_until=defer_until,
                 triaged=triaged,
                 closed=closed,
+                workstream=workstream,
             )
         )
 

@@ -16,11 +16,13 @@ from ..domain.timeutil import is_date, parse_month
 from ..storage.base import BrainBase
 from ..storage.search import SearchIndex
 from .secrets import find_secrets
+from .state import MAX_STATE_BLOCKS, freshness, latest_state, state_blocks
+from .tasks import idle_reason
 from .titles import DEFAULT_EXCEPTIONS, exceptions_from, title_issues
 from .validation import Issue, secret_issues
 
-#: Label that opens a dated state block in a workstream.
-STATE_LABEL = "**State ("
+#: Days a State may stay behind the work before the base is said to be out of date.
+STATE_BEHIND_DAYS = 3
 TASK_TRIAGE_DAYS = 7
 TASK_TRIAGE_BODY_BYTES = 1024
 
@@ -104,7 +106,7 @@ def lint_note(
                         path,
                     )
                 )
-        if note.type == "workstream" and STATE_LABEL not in note.body:
+        if note.type == "workstream" and latest_state(note.body) is None:
             issues.append(
                 Issue(
                     "missing-state",
@@ -175,6 +177,60 @@ def _open_tasks_of_closed_workstreams(base: BrainBase, index: SearchIndex) -> li
     return issues
 
 
+def _left_behind(
+    base: BrainBase, index: SearchIndex, today: dt.date, curator: str | None
+) -> list[Issue]:
+    """Report the States the work went past, and the tasks that stopped.
+
+    An agent hears about the State of its own workstream as it writes. This is
+    for the curator, who looks after the ones no session opened again.
+    """
+    issues: list[Issue] = []
+    by_workstream: dict[str, list[Note]] = {}
+    for meta in index.all("task"):
+        task = base.load(meta.relative_path)
+        by_workstream.setdefault(str(task.frontmatter.get("workstream") or ""), []).append(task)
+        reason = idle_reason(task, today)
+        if reason is not None:
+            issues.append(
+                Issue(
+                    "task-idle",
+                    f"the task is {reason}; update it, finish it, or drop it with a note"
+                    " saying why",
+                    None,
+                    meta.relative_path,
+                )
+            )
+    for meta in index.all("workstream"):
+        if "/active/" not in f"/{meta.relative_path}":
+            continue
+        note = base.load(meta.relative_path)
+        fresh = freshness(note, by_workstream.get(meta.id, []), curator)
+        if fresh.state is not None and fresh.days_behind >= STATE_BEHIND_DAYS:
+            issues.append(
+                Issue(
+                    "state-behind",
+                    f"the State is of {fresh.state.date} and {fresh.changes} changes came after"
+                    f" it, the last on {(fresh.last_change or '')[:10]}; say where the work"
+                    " stands with update_state",
+                    None,
+                    meta.relative_path,
+                )
+            )
+        blocks = len(state_blocks(note.body))
+        if blocks > MAX_STATE_BLOCKS:
+            issues.append(
+                Issue(
+                    "state-blocks",
+                    f"the workstream keeps {blocks} State blocks, above {MAX_STATE_BLOCKS};"
+                    " summarize the oldest in one line each, with a link to their days",
+                    None,
+                    meta.relative_path,
+                )
+            )
+    return issues
+
+
 def _old_large_finished_tasks(
     base: BrainBase, index: SearchIndex, today: dt.date
 ) -> list[Issue]:
@@ -221,7 +277,10 @@ def lint_base(
     for meta in index.all():
         issues += lint_note(base.load(meta.relative_path), base, known_ids, exceptions)
     issues += _open_tasks_of_closed_workstreams(base, index)
-    issues += _old_large_finished_tasks(base, index, today or dt.date.today())
+    day = today or dt.date.today()
+    curator = str(index_note.frontmatter.get("curator") or "") if index_note else ""
+    issues += _left_behind(base, index, day, curator.strip() or None)
+    issues += _old_large_finished_tasks(base, index, day)
     for note_id, paths in sorted(index.duplicates().items()):
         for path in paths:
             issues.append(
@@ -243,4 +302,4 @@ def lint_base(
     }
 
 
-__all__ = ["STATE_LABEL", "find_secrets", "lint_base", "lint_note"]
+__all__ = ["find_secrets", "lint_base", "lint_note"]
